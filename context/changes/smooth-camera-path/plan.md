@@ -660,13 +660,13 @@ adds it. A run without `--tracking` is untouched.
 
 #### Automated
 
-- [ ] 1.1 Unit tests pass: `uv run pytest -m "not integration"`
-- [ ] 1.2 Type checking passes: `uv run mypy`
-- [ ] 1.3 Linting passes: `uv run ruff check`
-- [ ] 1.4 Formatting is clean: `uv run ruff format --check src tests`
-- [ ] 1.5 `core/` imports none of `subprocess`, `os`, `pathlib`, `json`, `ijson`, `time`, `random`
-- [ ] 1.6 `core/` does not import `shell` or `cli`
-- [ ] 1.7 The smoother uses the banded solve and nothing else from scipy
+- [x] 1.1 Unit tests pass: `uv run pytest -m "not integration"`
+- [x] 1.2 Type checking passes: `uv run mypy`
+- [x] 1.3 Linting passes: `uv run ruff check`
+- [x] 1.4 Formatting is clean: `uv run ruff format --check src tests`
+- [x] 1.5 `core/` imports none of `subprocess`, `os`, `pathlib`, `json`, `ijson`, `time`, `random`
+- [x] 1.6 `core/` does not import `shell` or `cli`
+- [x] 1.7 The smoother uses the banded solve and nothing else from scipy
 
 ### Phase 2: Smoothed path replaces `crop_path`
 
