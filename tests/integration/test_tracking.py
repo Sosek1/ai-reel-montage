@@ -27,7 +27,7 @@ _MEMORY_LIMIT_MB = 200
 
 def _read(path: Path, frames: FrameRange) -> BallTrack:
     with path.open("rb") as stream:
-        return read_ball_track(stream, frames, 3)
+        return read_ball_track(stream, frames, 3, context_frames=0)
 
 
 def test_metadata_fps_matches_the_recording(tracking_file: Path) -> None:
@@ -49,7 +49,7 @@ def test_window_samples_lie_on_the_three_frame_grid(tracking_file: Path) -> None
 
 
 def test_load_ball_track_returns_the_window_track(tracking_file: Path) -> None:
-    track = load_ball_track(tracking_file, FrameRange(19000, 500), Fraction(50))
+    track = load_ball_track(tracking_file, FrameRange(19000, 500), Fraction(50), context_frames=0)
     assert len(track.frame_idx) == 168
     assert track.frame_idx[0] == 18999
     assert track.frame_idx[-1] == 19500
@@ -65,7 +65,7 @@ def test_window_starting_inside_a_run_without_ball(tracking_file: Path) -> None:
 
 def test_fps_mismatch_is_rejected(tracking_file: Path) -> None:
     with pytest.raises(TrackingError, match="25"):
-        load_ball_track(tracking_file, FrameRange(19000, 500), Fraction(25))
+        load_ball_track(tracking_file, FrameRange(19000, 500), Fraction(25), context_frames=0)
 
 
 def test_late_window_is_read_in_bounded_memory(tracking_file: Path) -> None:
@@ -80,7 +80,7 @@ def test_late_window_is_read_in_bounded_memory(tracking_file: Path) -> None:
         from ai_reel_montage.core.window import FrameRange
         from ai_reel_montage.shell.tracking import load_ball_track
 
-        track = load_ball_track(Path(sys.argv[1]), FrameRange(270000, 750), Fraction(50))
+        track = load_ball_track(Path(sys.argv[1]), FrameRange(270000, 750), Fraction(50), 300)
         assert len(track.frame_idx) > 200
         print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
         """

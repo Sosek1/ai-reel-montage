@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ai_reel_montage.core.camera import CropPath, ball_centre, crop_path
+from ai_reel_montage.core.camera import CropPath, ball_centre, context_frames, crop_path
 from ai_reel_montage.core.framing import centre_crop
 from ai_reel_montage.core.window import FrameRange, parse_window, seek_time, to_frame_range
 from ai_reel_montage.shell.tracking import load_ball_track
@@ -184,7 +184,7 @@ def _raw_frames(source: Path, frames: FrameRange, vf: str, frame_bytes: int) -> 
 
 
 def _real_path(tracking_file: Path, frames: FrameRange) -> CropPath:
-    track = load_ball_track(tracking_file, frames, FPS)
+    track = load_ball_track(tracking_file, frames, FPS, context_frames(FPS))
     return crop_path(frames, track, 1920, centre_crop(1920, 1080), FPS)
 
 
@@ -224,7 +224,7 @@ def test_two_ball_following_renders_are_byte_identical(
 ) -> None:
     frames = FrameRange(19_300, 100)
     crop = centre_crop(1920, 1080)
-    track = load_ball_track(tracking_file, frames, FPS)
+    track = load_ball_track(tracking_file, frames, FPS, context_frames(FPS))
     path = crop_path(frames, track, 1920, crop, FPS)
     assert not np.isnan(ball_centre(frames, track)).any()
     a, b = tmp_path / "a.mp4", tmp_path / "b.mp4"

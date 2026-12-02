@@ -686,12 +686,12 @@ adds it. A run without `--tracking` is untouched.
 
 #### Automated
 
-- [ ] 3.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
-- [ ] 3.2 Smoothness bounds hold on both evaluation windows
-- [ ] 3.3 Type checking passes: `uv run mypy`
-- [ ] 3.4 Linting passes: `uv run ruff check`
-- [ ] 3.5 Formatting is clean: `uv run ruff format --check src tests`
-- [ ] 3.6 No whole-file load of the tracking JSON exists
+- [x] 3.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
+- [x] 3.2 Smoothness bounds hold on both evaluation windows
+- [x] 3.3 Type checking passes: `uv run mypy`
+- [x] 3.4 Linting passes: `uv run ruff check`
+- [x] 3.5 Formatting is clean: `uv run ruff format --check src tests`
+- [x] 3.6 No whole-file load of the tracking JSON exists
 
 ### Phase 4: Rendered evaluation clips and the human judgement
 

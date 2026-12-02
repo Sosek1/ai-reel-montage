@@ -22,7 +22,7 @@ class Shell:
         self.probed: list[Path] = []
         self.rendered: list[tuple[Path, FrameRange, Fraction, CropBox, Path]] = []
         self.paths: list[CropPath | None] = []
-        self.track_reads: list[tuple[Path, FrameRange, Fraction]] = []
+        self.track_reads: list[tuple[Path, FrameRange, Fraction, int]] = []
         self.track = BallTrack(
             frame_idx=np.arange(30_237, 30_741, 3, dtype=np.int64),
             x=np.full(168, 1000.0),
@@ -56,8 +56,8 @@ def shell(monkeypatch: pytest.MonkeyPatch) -> Shell:
         fake.rendered.append((source, frames, fps, crop, output))
         fake.paths.append(path)
 
-    def load(path: Path, frames: FrameRange, fps: Fraction) -> BallTrack:
-        fake.track_reads.append((path, frames, fps))
+    def load(path: Path, frames: FrameRange, fps: Fraction, context: int) -> BallTrack:
+        fake.track_reads.append((path, frames, fps, context))
         if fake.track_error is not None:
             raise fake.track_error
         return fake.track
@@ -189,7 +189,7 @@ def test_without_tracking_the_render_gets_no_path(shell: Shell) -> None:
 
 def test_tracking_path_is_read_for_the_window_frame_range(shell: Shell) -> None:
     assert main(_tracked()) == 0
-    assert shell.track_reads == [(Path("tracks.json"), FrameRange(30239, 500), Fraction(50))]
+    assert shell.track_reads == [(Path("tracks.json"), FrameRange(30239, 500), Fraction(50), 300)]
     (path,) = shell.paths
     assert path is not None and len(path.x) == 500
 

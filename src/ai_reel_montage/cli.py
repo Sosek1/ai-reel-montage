@@ -21,6 +21,7 @@ from ai_reel_montage.core.camera import (
     CropPath,
     ball_centre,
     check_follow,
+    context_frames,
     crop_path,
 )
 from ai_reel_montage.core.framing import CropBox, FramingError, centre_crop
@@ -95,7 +96,7 @@ def _follow(
     tracking: Path, frames: FrameRange, fps: Fraction, width: int, crop: CropBox
 ) -> tuple[CropPath, str]:
     """Read the track, build the crop path and its check; raises when the ball leaves the crop."""
-    track = load_ball_track(tracking, frames, fps)
+    track = load_ball_track(tracking, frames, fps, context_frames(fps))
     path = crop_path(frames, track, width, crop, fps)
     check = check_follow(path, ball_centre(frames, track), width, crop.width)
     if not check.passed:

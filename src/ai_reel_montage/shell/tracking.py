@@ -4,9 +4,15 @@ Rules fixed here (each has a named test):
 
 - The file is streamed with ijson over ``frames.item`` and never loaded whole; reading stops as
   soon as the track is complete, so a window early in the match never touches the rest.
-- The track reaches beyond the window on both sides, to the last positioned sample at or before
-  the window's first frame and the first positioned sample at or after its last frame, because the
-  gap rule of the camera path needs them. Samples without a ball in between stay, as NaN.
+- The track reaches beyond the window on both sides. Let ``before`` be the last positioned sample
+  at or before the window's first frame and ``after`` the first at or after its last frame. The
+  track starts at the last positioned sample at or before ``before - context_frames`` and ends at
+  the first positioned sample at or after ``after + context_frames``; where the file has no such
+  sample it starts or ends at its own first or last sample. The context is counted from the
+  nearest positioned sample, so a window inside a run without a ball still gets real motion
+  beyond the run, and the camera path does not depend on where the window was cut. With
+  ``context_frames = 0`` the track is exactly ``before`` to ``after``. Samples without a ball in
+  between stay, as NaN.
 - ``frame_idx`` is taken from the file and must advance by exactly ``stride`` from record to
   record: a repeated, decreasing or skipped number is a broken file, never repaired on the fly.
 - ijson hands back ``Decimal`` for non-integer numbers; everything is converted here, so only
@@ -87,19 +93,39 @@ def _samples(stream: BinaryIO, stride: int) -> Iterator[tuple[int, float | None]
         raise TrackingError(f"tracking file is not valid JSON: {error}") from error
 
 
-def read_ball_track(stream: BinaryIO, frames: FrameRange, stride: int) -> BallTrack:
-    """The ball track a window needs, from the last position at or before it to the first after.
+def read_ball_track(
+    stream: BinaryIO, frames: FrameRange, stride: int, context_frames: int
+) -> BallTrack:
+    """The ball track a window needs, with ``context_frames`` of track beyond each nearest position.
 
-    Stops reading at the first positioned sample at or after the window's last frame.
+    One streaming pass; memory is bounded by the kept track. Stops reading at the first positioned
+    sample at or after ``after + context_frames``, where ``after`` is the first positioned sample
+    at or after the window's last frame.
     """
+    if context_frames < 0:
+        raise ValueError(f"context_frames must not be negative: {context_frames}")
     first = frames.start_frame
     last = frames.start_frame + frames.n_frames - 1
     kept: list[tuple[int, float | None]] = []
+    end_target: int | None = None
     for frame_idx, x in _samples(stream, stride):
-        if frame_idx <= first and x is not None:
-            kept.clear()  # a nearer position at or before the window supersedes the rest
         kept.append((frame_idx, x))
-        if x is not None and frame_idx >= last:
+        if x is None:
+            continue
+        if frame_idx <= first:
+            # A nearer position at or before the window moves the start up to the last position
+            # at or before it minus the context; the part of the track before that is dropped.
+            threshold = frame_idx - context_frames
+            start = 0
+            for index, (kept_frame, kept_x) in enumerate(kept):
+                if kept_frame > threshold:
+                    break
+                if kept_x is not None:
+                    start = index
+            del kept[:start]
+        if end_target is None and frame_idx >= last:
+            end_target = frame_idx + context_frames
+        if end_target is not None and frame_idx >= end_target:
             break
     return BallTrack(
         frame_idx=np.array([i for i, _ in kept], dtype=np.int64),
@@ -124,7 +150,9 @@ def read_metadata(stream: BinaryIO) -> TrackingMetadata:
     return TrackingMetadata(video_fps=Fraction(fps), stride=stride)
 
 
-def load_ball_track(path: Path, frames: FrameRange, fps: Fraction) -> BallTrack:
+def load_ball_track(
+    path: Path, frames: FrameRange, fps: Fraction, context_frames: int
+) -> BallTrack:
     """Open the tracking file, check it matches the recording's fps, read the window's track."""
     try:
         with path.open("rb") as stream:
@@ -137,6 +165,6 @@ def load_ball_track(path: Path, frames: FrameRange, fps: Fraction) -> BallTrack:
             # ijson reads ahead in blocks: after the metadata read the handle sits far into the
             # file and a second ijson call on it fails with a lexical error.
             stream.seek(0)
-            return read_ball_track(stream, frames, metadata.stride)
+            return read_ball_track(stream, frames, metadata.stride, context_frames)
     except OSError as error:
         raise TrackingError(f"cannot read tracking file {path}: {error}") from error
