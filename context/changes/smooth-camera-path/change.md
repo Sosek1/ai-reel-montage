@@ -1,7 +1,7 @@
 ---
 change_id: smooth-camera-path
 title: Smooth camera path
-status: implementing
+status: implemented
 created: 2026-11-25
 updated: 2026-12-02
 archived_at: null
