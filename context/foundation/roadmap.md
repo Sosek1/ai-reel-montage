@@ -3,7 +3,7 @@ project: "AI Reel Montage"
 version: 2
 status: draft
 created: 2026-11-21
-updated: 2026-11-25
+updated: 2026-12-02
 prd_version: 1
 main_goal: speed
 top_blocker: decisions
@@ -43,7 +43,7 @@ Lower-league footballers need reels for their own profiles, especially around tr
 | ---- | -------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------- | -------------------------- | -------- |
 | S-01 | first-playable-clip        | name one timestamp window and get a playable 9:16 clip trimmed from the match     | —                                              | FR-001a, US-01             | done     |
 | S-02 | ball-following-crop        | get a clip whose crop follows the ball from the tracking data                     | S-01                                           | FR-001, FR-002, FR-005, US-01 | done     |
-| S-03 | smooth-camera-path         | get a clip whose frame moves like deliberate camera work, not a jittery follow    | S-02, evaluation windows (named, see `## Evaluation set`)     | FR-002, FR-005, US-01      | ready    |
+| S-03 | smooth-camera-path         | get a clip whose frame moves like deliberate camera work, not a jittery follow    | S-02, evaluation windows (named, see `## Evaluation set`)     | FR-002, FR-005, US-01      | planning |
 | S-04 | adaptive-zoom              | get a clip that is wide while play builds and tight at the decisive moment        | S-03                                           | FR-005, US-01              | proposed |
 | S-05 | multi-window-reel          | name 3–5 windows and get one chronological, hard-cut reel, identical on re-runs   | S-02, evaluation windows (named, see `## Evaluation set`)     | FR-004, FR-006, FR-007, US-01 | proposed |
 | S-06 | evaluation-set-verdict     | watch reels from the named evaluation windows and record a yes/no "would I post"  | S-04, S-05, evaluation windows (named, see `## Evaluation set`) | US-01                    | proposed |
@@ -108,7 +108,7 @@ None. Every technical element is introduced inside the first slice that needs it
   - Every crop path must go through `check_follow` before `render_clip`. The right-edge bound (`x <= source_width - crop_width`) is enforced by `check_follow` only; ffmpeg clamps an out-of-range x silently, and a smoothed path can overshoot at the touchline. The plan must keep that call on the route to the render and add a named test of the smoothed path at the right edge. If a second production caller of `render_clip` appears, consider making the bound part of `CropPath` (S-04 turns it into a per-frame bound).
   - Keep `test_ball_is_inside_the_crop_over_the_whole_match` as it is and run it against the smoothed function: once the crop is no longer centred by construction it is the assertion that can really fail.
 - **Risk:** This is where the product's value is made or lost, and it is the heaviest slice by design. It is built test-first as a pure computation (ball track in, path out, no files), but "reads as deliberate" can only be judged by watching rendered clips, hence the dependency on the user's named windows.
-- **Status:** ready
+- **Status:** planning
 
 ### S-04: Adaptive zoom
 
@@ -171,12 +171,16 @@ the camera work and not the handling of missing data.
 
 | Window | Source frames | Why |
 | --- | --- | --- |
-| 06:10–07:10 | 18 500–21 500 | 100% ball coverage |
+| 06:10–07:10 | 18 500–21 500 | Ball coverage from frame 18 525 on; the first 25 frames lie in a run without a ball (corrected 2026-12-02) |
 | 18:35–19:35 | 55 750–58 750 | 100% ball coverage |
 
 A third window crossing one of the 45 stretches without a ball (for example 6:02–6:12, already
 exercised in S-02) may be added later; it was deliberately left out so that the first judgement of
 smoothing is not confounded with the fallback rule.
+
+Correction, 2026-12-02 (S-03 research, finding 1): the report's full coverage of 06:10–07:10
+describes a separately tracked clip. In `full_match_tracks.json` the window's first 25 frames
+(18 500–18 524) end a run without a ball. The user kept the window as named.
 
 ## Open Roadmap Questions
 
@@ -185,6 +189,7 @@ smoothing is not confounded with the fallback rule.
 3. **Is slow-motion / zoom-punch a deferred feature or a non-goal?** — Owner: user. Block: none; first candidate for v2.
 4. **How does the camera-path rule survive a 100x scale increase?** — Owner: user. Block: none; constrains the shape of the rule, not v1.
 5. ~~**Which 3–5 timestamp windows form the evaluation set?**~~ — **Resolved 2026-11-25:** 06:10–07:10 and 18:35–19:35, see `## Evaluation set`. No longer blocks S-03, S-05 or S-06.
+6. **Should the engine reject implausible ball jumps (false detections, tracker identity switches)?** — Owner: user. Block: none for v1; accepted as-is in S-03 (user decision 2026-12-02). In window 06:10–07:10 the track follows a false detection 780–1 120 px from the ball for 4.3 s and the camera swings with it (`context/changes/smooth-camera-path/research.md`, finding 2). Nothing has been measured about detecting such jumps; it would need its own research before S-06's verdict is read as a verdict on the camera.
 
 ## Parked
 
