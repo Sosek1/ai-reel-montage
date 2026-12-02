@@ -57,3 +57,16 @@ def test_cli_window_inside_a_run_without_ball_still_renders(
     assert code == 0
     assert probe_source(out_file).total_frames == 100
     assert "ball inside crop in 0/0 tracked frames, 100 frames on fallback" in out
+
+
+def test_cli_smoothed_clip_is_byte_identical_on_a_second_run(
+    source_video: Path, tracking_file: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["--input", str(source_video), "--tracking", str(tracking_file)]
+    argv += ["--window", "18:40-18:50"]
+    first, second = tmp_path / "first.mp4", tmp_path / "second.mp4"
+    assert main([*argv, "--output", str(first)]) == 0
+    assert "ball inside crop in 500/500 tracked frames" in capsys.readouterr().out
+    assert main([*argv, "--output", str(second)]) == 0
+    assert "ball inside crop in 500/500 tracked frames" in capsys.readouterr().out
+    assert _sha(first) == _sha(second)

@@ -31,16 +31,22 @@ Add the tracking file and the crop follows the ball instead of sitting in the ce
     uv run ai-reel-montage --input match.mp4 --tracking full_match_tracks.json \
       --window 6:20-6:30 --output out/clip.mp4
 
-The crop is 608x1080 and moves sideways only, centred on the ball in every frame as far as the
-picture edge allows. It follows the raw track with no smoothing, so the framing is jittery.
-Without `--tracking` the crop stays fixed in the centre of the picture and the success line ends
-with `centre crop`.
+The crop is 608x1080 and moves sideways only. It follows a smoothed path: the ball's position is
+passed through a low-pass filter (half gain at 0.25 Hz), so the frame moves like deliberate camera
+work instead of chasing every sample. The ball may sit up to 280 px from the centre of the 608 px
+crop, so the crop has margin on both sides of it; a rule keeps the ball inside that limit even on
+a fast pass, and the crop never leaves the picture. Without `--tracking` the crop stays fixed in
+the centre of the picture and the success line ends with `centre crop`.
+
+False detections in the tracking file are followed, not filtered: if the file puts the ball in
+the wrong place for a few seconds, the camera goes there too. The smoothed path softens such a
+swing but does not remove it.
 
 The tracking file holds a position every third frame and some stretches without a ball. The clip
 is always produced; where the file has no position the crop is decided by three rules:
 
-- across a stretch without a ball the crop moves in a straight line from the last known position
-  to the next known one;
+- across a stretch without a ball the crop keeps moving along the same smooth path, bridging from
+  the last known position to the next known one, and these frames count as fallback frames;
 - when a position is known on one side only (the window touches the start or end of the track),
   the nearest known position is held;
 - when the track holds no position at all, the crop stays in the centre.

@@ -697,22 +697,22 @@ adds it. A run without `--tracking` is untouched.
 
 #### Automated
 
-- [ ] 4.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
-- [ ] 4.2 Type checking passes: `uv run mypy`
-- [ ] 4.3 Linting passes: `uv run ruff check`
-- [ ] 4.4 Formatting is clean: `uv run ruff format --check src tests`
-- [ ] 4.5 Window B renders and verifies itself
-- [ ] 4.6 Window A renders and verifies itself
-- [ ] 4.7 Two runs give the same bytes
-- [ ] 4.8 The README names the smoothed path
+- [x] 4.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
+- [x] 4.2 Type checking passes: `uv run mypy`
+- [x] 4.3 Linting passes: `uv run ruff check`
+- [x] 4.4 Formatting is clean: `uv run ruff format --check src tests`
+- [x] 4.5 Window B renders and verifies itself
+- [x] 4.6 Window A renders and verifies itself
+- [x] 4.7 Two runs give the same bytes
+- [x] 4.8 The README names the smoothed path
 
 #### Manual
 
-- [ ] 4.9 Both clips read as deliberate camera work next to the raw S-02 clips: the jitter is gone
-- [ ] 4.10 The clips have the character of the chosen comparison clips
-- [ ] 4.11 Window A, first half second: the crop does not lurch while the ball is not yet tracked
-- [ ] 4.12 Window A, 5–10 s: the swing is the accepted false detection, not a new fault
-- [ ] 4.13 Window A, 49–60 s: note whether the 2 px stepping is visible as judder
-- [ ] 4.14 Window B, 53–57 s: the ball stays in the picture and the stop at the left edge does not read as a snap
-- [ ] 4.15 With the ball up to 280 px off-centre, no moment reads as the camera losing the ball
-- [ ] 4.16 Verdict on the runner-up straight-pan path is recorded
+- [x] 4.9 Both clips read as deliberate camera work next to the raw S-02 clips: the jitter is gone
+- [x] 4.10 The clips have the character of the chosen comparison clips
+- [x] 4.11 Window A, first half second: the crop does not lurch while the ball is not yet tracked
+- [x] 4.12 Window A, 5–10 s: the swing is the accepted false detection, not a new fault
+- [x] 4.13 Window A, 49–60 s: note whether the 2 px stepping is visible as judder
+- [x] 4.14 Window B, 53–57 s: the ball stays in the picture and the stop at the left edge does not read as a snap
+- [x] 4.15 With the ball up to 280 px off-centre, no moment reads as the camera losing the ball
+- [x] 4.16 Verdict on the runner-up straight-pan path is recorded
