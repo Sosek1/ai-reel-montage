@@ -7,8 +7,9 @@ repository: ai-reel-montage
 topic: "S-03 smooth-camera-path, research stage 3 of 3: synthesis of the web findings and the knowledge base, closed by measurement on the two evaluation windows — the nine points documentation could not settle, Open Roadmap Question 1, and the material for the smooth-versus-straight choice"
 tags: [research, camera-path, smoothing, whittaker, l1-trend, determinism, evaluation-windows, smooth-camera-path]
 status: complete
-last_updated: 2026-11-25
+last_updated: 2026-12-02
 last_updated_by: Claude Fable 5.2
+last_updated_note: "User verdict on the smooth-versus-straight choice recorded (path 2, L2 smooth at 0.25 Hz); Open Question 1 answered; a note on a future per-clip choice added."
 ---
 
 # Research: S-03 smooth-camera-path — synthesis and measurements on the evaluation windows
@@ -110,7 +111,7 @@ on the even, clamped crop x the renderer receives.
 | 3 | Is a data-driven λ safe? | **Closed: no.** REML returns λ ≈ 0 or NaN, GCV under-smooths | 4 |
 | 4 | Which grid; PCHIP or CubicSpline | **Closed:** one solve on the 50 fps grid, or sample grid + cubic; overshoot under 2 px | 6 |
 | 5 | λ is not portable | **Closed:** keep the constant in Hz; factors 27 and 81 confirmed | 5 |
-| 6 | L2 or L1 | **Not decided, by design** — clips and figures prepared for the user | 10, 11 |
+| 6 | L2 or L1 | Not decided by the research, by design. **Decided by the user on 2026-12-02: L2 smooth at 0.25 Hz** (see "Follow-up") | 10, 11, Follow-up |
 | 7 | Check or constrain; solver in the deterministic path | **Closed on the first half:** below 1 Hz a constraint is required, and it can be had without a solver. Second half measured clean across four scipy releases, with one caveat | 7, 8 |
 | 8 | Which numbers become assertions | **Partly:** baseline and candidate figures measured; thresholds wait for the choice in point 6 | 1, 10, 12 |
 | 9 | Edge mode on short windows | **Closed:** the edge depends on track outside the window; 3–5 s of context removes it | 9 |
@@ -668,7 +669,9 @@ Facts the plan can build on without rediscovering them:
 
 For the user — before or at the start of `/10x-plan`:
 
-1. **Smooth or straight.** Watch `out/s03-research/A-compare-side-by-side.mp4` and
+1. **Smooth or straight — ANSWERED 2026-12-02: path 2, L2 smooth at 0.25 Hz** (see
+   "Follow-up 2026-12-02" below). The original question, kept for the record: watch
+   `out/s03-research/A-compare-side-by-side.mp4` and
    `B-compare-side-by-side.mp4`, then the full-size clips of the two or three that survive.
    The choice is between paths 1–2 (L2), path 3 (L1 straight pans) and, if it appeals, path 4
    (hold and ease). Within L2 there is a second choice, 0.5 Hz or 0.25 Hz.
@@ -692,3 +695,49 @@ For the plan:
    product question (stage 1, Q6).
 7. **Which metric assertions to adopt**, once question 1 is answered (finding 12, point 8).
 8. **Even-pixel stepping on slow pans** (finding 11) — only if it shows in the clips.
+
+## Follow-up 2026-12-02: the user's verdict on smooth versus straight
+
+**How it was judged.** Five crops side by side were too many to compare, and each of the four
+candidates differs from the raw S-02 path far more than from the others, so the raw path was
+dropped from the comparison. Twelve pairwise clips were rendered into
+`out/s03-research/pairs/` (`<window>-<a>-vs-<b>.mp4`, two 608x1080 crops of the same source
+frames next to each other, 60 s, labelled; a viewing aid made with a separate ffmpeg command
+from the crop x arrays that had passed `check_follow`). The user watched by elimination, both
+windows each round:
+
+| Round | Pair | Chosen |
+| --- | --- | --- |
+| 1 | path 1 (L2 0.5 Hz) against path 2 (L2 0.25 Hz) | **path 2** |
+| 2 | path 3 (L1 straight pans) against path 4 (L1 hold + eased) | **path 3** |
+| 3 | path 2 against path 3 | **path 2**, narrowly |
+
+**Decision for S-03: path 2 — the order-2 L2 smoother at a 0.25 Hz half-gain cut-off, with the
+inclusion rule** (rendered with H = 280 and a weight multiplier of 1.3; finding 7 and
+finding 10). This answers Open Question 1 and stage-2 point 6.
+
+**How firm it is.** The user called the final "very even" and expects that some shots will look
+better in one and some in the other. Path 3 is a close runner-up, not a rejected idea. Paths 1
+and 4 were eliminated. Only the two evaluation windows were watched; the pairs 1–3, 1–4 and 2–4
+were rendered but not needed.
+
+**What this settles for the plan, and what it does not.**
+
+- Settled: the L2 family, so the solver-free banded route (findings 5–7) and no `linprog` in
+  the deterministic path; the strength constant, 0.25 Hz; the need for an inclusion rule, since
+  0.25 Hz is below the 1 Hz limit of finding 7; context of about 5 s beyond the window
+  (finding 9).
+- Not settled by this verdict: H. The clips were rendered at H = 280 only, so Open Question 4
+  stands. Open Questions 2, 3 and 5–8 are untouched.
+- Metric assertions (Open Question 7) can now be chosen for an L2 path: the acceleration
+  figures of finding 10 no longer have to stay neutral between L2 and L1.
+
+**Note for the future, from the user — not in scope for S-03.** The right path probably depends
+on what is happening in the shot. The user's expectation: where a player dribbles or runs with
+the ball, the smooth path (2) is the better one; where a shot is taken, the straight path with
+sharp corrections (3) would keep up better. If the labelling from part one became precise
+enough to say which of these a clip shows, the choice between the two could be made per clip,
+or per stretch of a clip, instead of once for the product. Today's tracking file carries no
+such labels, so nothing here was measured about it; it is an idea to revisit, and a reason not
+to design path 3 out of reach — both routes were built on the same track, the same inclusion
+box and the same clamp (finding 10).
