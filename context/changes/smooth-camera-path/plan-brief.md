@@ -18,7 +18,7 @@ windows.
 
 ## Desired End State
 
-The same command as in S-02 writes a clip whose crop glides: at most 30 direction reversals per
+The same command as in S-02 writes a clip whose crop glides: at most 24 direction reversals per
 minute instead of 64–79, the ball inside the crop in every tracked frame, byte-identical on a
 second run. The user has watched both evaluation windows and answered a fixed list of points.
 
@@ -36,7 +36,7 @@ second run. The user has watched both evaluation windows and answered a fixed li
 | Solver | `scipy.linalg.solveh_banded`, strength stored in Hz | Deterministic, no tolerance, identical across four scipy releases | Research |
 | Ball-keeping rule | repeat the solve with weights ×1.3 where the ball escapes; judge the clamped centre | Milliseconds, converges; the unclamped form does not | Research |
 | Context | 6 s of track beyond the nearest positioned sample each side | The window's edges otherwise depend on where it was cut (up to 120 px) | Plan |
-| Assertions | ball in crop over the whole match; reversals ≤ 30/min, RMS acceleration ≤ 1 000, peak ≤ 10 000 px/s² | Regression guards far from the raw path, with headroom over measured values | Plan |
+| Assertions | ball in crop over the whole match, counts pinned; reversals ≤ 24/min, RMS acceleration ≤ 450, peak ≤ 3 500 px/s² where the centre is not clamped | About 1.3 times the measured values, so the 0.5 Hz path the user eliminated fails them | Plan review |
 | Whole-match test | sample assertions kept, between-samples block replaced by the per-frame check | The old block is a property of linear interpolation only | Plan |
 
 ## Scope
@@ -76,8 +76,10 @@ more track. `check_follow` stays the single guard of the right picture edge.
 
 ## Open Risks & Assumptions
 
-- The 24 px between the limit and the crop edge is assumed to cover frames between samples and
-  the rounding; Phase 2's whole-match test is the first per-frame measurement.
+- The 24 px between the limit and the crop edge covers frames between samples and the rounding:
+  measured per frame in plan review on a prototype (smallest margin 16.8 px away from the picture
+  edges); Phase 2's whole-match test asserts it on the product code.
+- The smoothness bounds are tight on purpose; a deliberate change of a path constant moves them.
 - Window A will still swing to a false detection for about 4 s; S-06 will partly judge the tracker.
 - The verdict was "very even"; Phase 4 asks explicitly whether the straight-pan path should return.
 - Bit-identical solves are measured on one machine and scipy 1.15–1.18, not guaranteed beyond.

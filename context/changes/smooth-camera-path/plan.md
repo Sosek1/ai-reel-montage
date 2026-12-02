@@ -40,7 +40,7 @@ uv run ai-reel-montage --input <recording.mp4> --tracking <full_match_tracks.jso
 
 writes a 1080x1920 clip of 3 000 frames whose crop follows the ball along a smoothed path: the
 ball is inside the crop in every tracked frame (the command still verifies this itself and writes
-nothing otherwise), the crop reverses direction at most 30 times per minute instead of 64, and
+nothing otherwise), the crop reverses direction at most 24 times per minute instead of 64, and
 two runs give byte-identical files. The same holds for `6:10-7:10`, whose first 25 frames are
 framed by the fallback. The success line keeps its S-02 form.
 
@@ -133,17 +133,22 @@ Decisions taken in planning:
 | Sample step | taken from the track; a non-uniform track is rejected | The reader already guarantees it; `BallTrack` stays as it is |
 | Context (plan) | 1.5 / cut-off = 6 s beyond the nearest positioned sample on each side | 5 s measured at 0.18 px; counting from the positioned sample covers a window that starts inside a run |
 | Name | `crop_path` keeps its name and gains `fps` and `params`; the S-02 rule is removed | One production path; the raw baseline lives in research figures, not in code |
-| Smoothness assertions (plan) | reversals ≤ 30/min, RMS acceleration ≤ 1 000 px/s², peak ≤ 10 000 px/s², on both windows | 1.6–8 times the measured values and 6–17 times below the raw path |
+| Smoothness assertions (plan, bounds set in plan review) | reversals ≤ 24/min, RMS acceleration ≤ 450 px/s², peak ≤ 3 500 px/s², on both windows; acceleration measured where the centre is not clamped | About 1.3 times window A's measured values (19 / 341 / 2 711; window B 18 / 176 / 1 114); the 0.5 Hz path, a penalty without the grid factor, a weight step of 2.0 and H = 200 each fail at least one bound on at least one window |
 | Whole-match test | name and sample assertions kept; the between-samples block replaced by `check_follow` over every frame | See "The whole-match test" below |
 
 **The runner-up.** Path 3 of the research (L1 trend filter, straight pans with sharp corrections)
 lost the final round narrowly; the user called it "very even" and expects some shots to look
 better in one and some in the other. It is a real candidate to return if Phase 4 shows something
 the comparison clips did not — for example that the always-turning L2 path reads as drift on long
-passes. Nothing is built for it, but the boundary keeps it cheap: the solve is one function
-behind the camera rule, and the inclusion limit, the clamp, the rounding, the fallback flags and
-the check do not depend on which solve produced the centre. If it returns, it needs
-`method="highs-ds"` named explicitly (finding 8).
+passes. Nothing is built for it, but the boundary keeps it cheap: steps 2–4 of the rule (grid,
+solve, inclusion) are one private function behind the camera rule, and that function is what a
+straight-pan path would replace; the clamp, the rounding, the fallback flags and the check do
+not depend on what produced the centre. Inclusion is inside the seam on purpose: the L2 path
+gets it by reweighting, the L1 path as a box in the LP. If it returns, it needs
+`method="highs-ds"` named explicitly (finding 8). What was rendered as path 3 ran on the sample
+grid with linear upsampling to 50 fps, box H = 250 (finding 10; the grid and the upsampling are
+recorded only in the research scratch script `cand.py::l1_lp`, outside the repository). The
+smoothness bounds of Phase 3 belong to the L2 path and would be replaced with it.
 
 **The whole-match test.** The S-02 review said to keep
 `test_ball_is_inside_the_crop_over_the_whole_match` as it is. Its first block (every positioned
@@ -151,9 +156,13 @@ sample inside its crop) is kept verbatim and is the assertion that can now fail.
 cannot be kept: it requires the crop between two samples to lie between those samples' crops,
 which a path turning between samples breaks by one even step without the ball going anywhere. It
 is replaced by a stronger statement of the same intent: `check_follow` over all 297 469 frames
-passes, so the interpolated ball is inside the crop in every tracked frame. Research measured the
-whole match at samples only; per-frame containment over the match is first measured by this test.
-If it fails, that is a finding to report, not a threshold to loosen.
+passes, so the interpolated ball is inside the crop in every tracked frame. `passed` alone is
+true with nothing tracked, so the counts are asserted too: `tracked == 283_155`,
+`inside == 283_155`, `fallback == 14_314`. Research measured the whole match at samples only;
+per-frame containment was measured in plan review with a prototype of this rule (all 283 155
+tracked frames inside, 25 repeats, smallest margin 16.8 px away from the picture edges and
+2.95 px with the ball at x = 3.5). If the test fails, that is a finding to report, not a
+threshold to loosen.
 
 **Pure core / IO shell boundary.** Unchanged: `BallTrack` in, `CropPath` out. The core gains one
 scipy import (`scipy.linalg`), wrapped in a typed function. The context length is a number the
@@ -175,7 +184,9 @@ core computes and the shell passes to the reader; the core still receives no fil
    second term is the distance a centred, clamped crop would have; without it a ball within
    `304 − H` px of the picture edge could never be satisfied. Multiply the weight of every
    violating sample by 1.3 and solve again, until no sample violates. Exceeding 200 repeats is a
-   `CameraPathError`.
+   `CameraPathError`. The rule keeps the ball in the crop only while H is below half the crop
+   width, so `H >= crop_width / 2` is a `CameraPathError` naming both numbers, raised before any
+   solve (a 1280x720 source has a 406 px crop; a limit as a share of the crop is S-04's).
 5. Frames of the window before the grid take its first value, frames after it its last.
 6. Crop x is the clamped centre minus `crop_width / 2`, rounded to even with ties upward and
    clamped to `0 … 2·((source_width − crop_width)//2)`, exactly as in S-02.
@@ -297,6 +308,10 @@ leaving the types, the fallback flags, the check and the expression as they are.
   `ceil(1.5 / cutoff_hz · fps)`; 300 at 50 fps. Used by the shell in Phase 3.
 - A track whose `frame_idx` differences are not all equal raises `CameraPathError`; a track with
   fewer than two samples needs no step.
+- `max_offset >= crop_width / 2` raises `CameraPathError` naming both numbers.
+- Steps 2–4 are one private function — positioned samples and limits in, the unclamped centre on
+  the grid out. It is the seam of "The runner-up": inclusion belongs inside it, because a
+  straight-pan path gets its inclusion as a box in the LP and not by reweighting.
 - `ball_centre`, `_fallback_flags`, `ball_inside`, `check_follow`, `crop_x_expression`,
   `BallTrack`, `CropPath` and `FollowCheck` are unchanged. The right-edge refusal stays in
   `check_follow`.
@@ -331,11 +346,14 @@ crop, 50 fps and samples every third frame.
 - `test_even_rounding_takes_ties_upward` — on the rounding function itself.
 - `test_run_without_ball_is_bridged_without_a_jump_and_flagged_as_fallback`.
 - `test_window_starting_inside_a_run_without_ball` — window A's shape: the first frames are
-  fallback frames and the crop x steps by at most one even step per frame across the junction.
+  fallback frames, and the step of the unrounded centre across the junction is no larger than
+  the largest step in the second that follows. The junction is not special — the bridge over the
+  run and the tracked stretch are one solve — and nothing slows the path there.
 - `test_frames_before_the_first_position_hold_it` and `test_frames_after_the_last_position_hold_it`.
 - `test_track_without_any_position_gives_the_centre_crop` — kept.
 - `test_single_positioned_sample_gives_a_constant_crop`.
 - `test_track_with_a_non_uniform_sample_step_is_rejected`.
+- `test_offset_limit_wider_than_half_the_crop_is_rejected` — `max_offset=304` on the 608 px crop.
 - `test_inclusion_that_does_not_converge_is_an_error` — `max_repeats=1` on the jump.
 - `test_track_beyond_the_window_shapes_its_edge` — the same window with and without 6 s of extra
   track differs in its first second and agrees to 1 px in its middle.
@@ -354,7 +372,8 @@ function; no behaviour of the CLI changes besides the path itself.
 `crop_path` → `check_follow` → `render_clip` is unchanged. A new unit test,
 `test_cli_refuses_a_path_beyond_the_right_edge`, replaces `crop_path` by one returning x = 1400
 and asserts exit code 1 and that `render_clip` was not called. In the whole-match test the
-between-samples block is replaced by `check_follow(...).passed` over all frames, as described in
+between-samples block is replaced by `check_follow(...)` over all frames with `passed` and the
+three counts asserted (283 155 tracked, 283 155 inside, 14 314 fallback), as described in
 "The whole-match test"; its name and its sample assertions stay.
 
 ### Success Criteria:
@@ -373,10 +392,12 @@ between-samples block is replaced by `check_follow(...).passed` over all frames,
   `grep -n "check_follow(" src/ai_reel_montage/cli.py`
 - The ball is inside the crop over the whole match:
   `REEL_REQUIRE_SOURCE=1 uv run pytest tests/integration/test_tracking.py -k test_ball_is_inside_the_crop_over_the_whole_match -q`
+- Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
 
-**Implementation Note**: This phase has no manual verification. The last criterion needs the
-delivered tracking file; it is the first per-frame measurement of the whole match, and a failure
-there is reported to the user, not tuned away. After the checks pass, commit and stop.
+**Implementation Note**: This phase has no manual verification. The last two criteria need the
+delivered materials: the path changes under `tests/integration/test_video.py` and the tracking
+cases of `tests/integration/test_cli_e2e.py`, which is why the full suite is a criterion here. A
+failure of the whole-match test is reported to the user, not tuned away. After the checks pass, commit and stop.
 
 ---
 
@@ -418,13 +439,20 @@ motion beyond the run.
 **Contract**: `_follow` passes `context_frames(fps)` to `load_ball_track`. Nothing else changes;
 the success line keeps its form.
 
-#### 3. Reader unit tests
+#### 3. Reader unit tests and call sites
 
-**File**: `tests/unit/test_tracking.py`
+**Files**: `tests/unit/test_tracking.py`, `tests/unit/test_cli.py`,
+`tests/integration/test_tracking.py`, `tests/integration/test_video.py`
 
-**Intent**: Cover the context rule on small in-memory documents.
+**Intent**: Cover the context rule on small in-memory documents, and give every existing caller
+the new required argument.
 
-**Contract**: existing cases pass `context_frames=0` unchanged. New named cases:
+**Contract**: existing cases pass `context_frames=0` unchanged, including the integration cases
+(`tests/integration/test_tracking.py:30,52,68`, the call inside the child-process string at `:83`,
+which mypy does not see, and `tests/integration/test_video.py:187,227`); only tests about the
+product path pass `context_frames(fps)`. The fake `load` in `tests/unit/test_cli.py:59-63` takes
+the fourth parameter and records it, and one case asserts that the CLI passed 300. New named
+cases:
 `test_context_extends_the_track_on_both_sides`,
 `test_context_is_counted_from_the_position_before_a_run_without_ball`,
 `test_context_stops_at_the_ends_of_the_file`,
@@ -442,11 +470,19 @@ defined once.
 
 - `tests/metrics.py` defines: reversals per minute — sign changes among the non-zero steps of the
   even crop x, scaled to 60 s; RMS and peak acceleration — second difference of the unrounded
-  centre times fps², over frames that are not fallback frames.
+  centre times fps², over frames where neither the frame nor its two neighbours is a fallback
+  frame and all three centres lie strictly inside `crop_width/2 … source_width − crop_width/2`.
+  The clamp puts a corner into the centre where the path reaches a touchline (the crop arrives at
+  330–400 px/s and stops within one frame: 16 311 and 19 963 px/s² on the two windows). That stop
+  is deliberately outside the measure — the research figures were taken before the clamp — and is
+  judged by eye in Phase 4 (window B, 53–57 s).
 - `test_evaluation_windows_meet_the_smoothness_bounds` — windows `FrameRange(18500, 3000)` and
   `FrameRange(55750, 3000)`, track from `load_ball_track` with the product context: reversals
-  ≤ 30 per minute, RMS acceleration ≤ 1 000 px/s², peak acceleration ≤ 10 000 px/s²,
-  `check_follow` passes.
+  ≤ 24 per minute, RMS acceleration ≤ 450 px/s², peak acceleration ≤ 3 500 px/s²,
+  `check_follow` passes. Measured in plan review with a prototype of this rule and the product
+  context: 19 / 341 / 2 711 on window A, 18 / 176 / 1 114 on window B. The bounds are tight on
+  purpose: a deliberate later change of the cut-off, the offset limit, the weight step or the
+  context length re-measures and moves them in the same commit.
 - `test_window_a_starts_on_the_fallback` — 25 fallback frames, 2 975 tracked, all inside.
 - `test_window_b_is_fully_tracked` — 0 fallback frames, 3 000 inside.
 - `test_window_path_does_not_depend_on_where_the_track_was_cut` — for both windows the centre
@@ -574,9 +610,12 @@ folder, not fixed by changing a constant in this phase.
 - The command end to end: verified clip, byte-identical second run.
 
 **What the assertions prove and what they do not.** Ball-in-crop is the one assertion independent
-of taste, and it now has teeth. The three smoothness bounds prove the path is far from the raw
-one; they do not prove it looks good, and they would rank a straight-pan path lower by
-construction. They are regression guards for the chosen path, not a quality score.
+of taste, and it now has teeth. The three smoothness bounds prove the path is the chosen one and
+not a near miss: the raw path, 1 Hz, the 0.5 Hz path the user eliminated, a penalty without the
+grid factor, a weight step of 2.0 and H = 200 all fail them. They do not prove it looks good,
+and they would rank a straight-pan path lower by construction. A penalty wrong by a factor of
+three (× 9 instead of × 27) passes them and is caught by Phase 1's penalty test instead. They
+are regression guards for the chosen path, not a quality score.
 
 ### Manual Testing Steps:
 
@@ -641,6 +680,7 @@ adds it. A run without `--tracking` is untouched.
 - [ ] 2.6 `core/` imports none of `subprocess`, `os`, `pathlib`, `json`, `ijson`, `time`, `random`
 - [ ] 2.7 `check_follow` is still called on the route to the render
 - [ ] 2.8 The ball is inside the crop over the whole match
+- [ ] 2.9 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
 
 ### Phase 3: Reader context and assertions on the delivered file
 
