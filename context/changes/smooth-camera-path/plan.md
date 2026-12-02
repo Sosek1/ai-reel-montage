@@ -672,15 +672,15 @@ adds it. A run without `--tracking` is untouched.
 
 #### Automated
 
-- [ ] 2.1 Unit tests pass: `uv run pytest -m "not integration"`
-- [ ] 2.2 The named right-edge test exists and passes
-- [ ] 2.3 Type checking passes: `uv run mypy`
-- [ ] 2.4 Linting passes: `uv run ruff check`
-- [ ] 2.5 Formatting is clean: `uv run ruff format --check src tests`
-- [ ] 2.6 `core/` imports none of `subprocess`, `os`, `pathlib`, `json`, `ijson`, `time`, `random`
-- [ ] 2.7 `check_follow` is still called on the route to the render
-- [ ] 2.8 The ball is inside the crop over the whole match
-- [ ] 2.9 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
+- [x] 2.1 Unit tests pass: `uv run pytest -m "not integration"`
+- [x] 2.2 The named right-edge test exists and passes
+- [x] 2.3 Type checking passes: `uv run mypy`
+- [x] 2.4 Linting passes: `uv run ruff check`
+- [x] 2.5 Formatting is clean: `uv run ruff format --check src tests`
+- [x] 2.6 `core/` imports none of `subprocess`, `os`, `pathlib`, `json`, `ijson`, `time`, `random`
+- [x] 2.7 `check_follow` is still called on the route to the render
+- [x] 2.8 The ball is inside the crop over the whole match
+- [x] 2.9 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
 
 ### Phase 3: Reader context and assertions on the delivered file
 

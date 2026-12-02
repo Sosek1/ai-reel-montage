@@ -265,7 +265,7 @@ def test_ball_outside_the_crop_exits_1_and_does_not_render(
     shell: Shell, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def broken(
-        frames: FrameRange, track: BallTrack, source_width: int, centre: CropBox
+        frames: FrameRange, track: BallTrack, source_width: int, centre: CropBox, fps: Fraction
     ) -> CropPath:
         return CropPath(
             x=np.zeros(frames.n_frames, dtype=np.int64),
@@ -275,4 +275,23 @@ def test_ball_outside_the_crop_exits_1_and_does_not_render(
     monkeypatch.setattr(cli, "crop_path", broken)  # ball at 1000, crop at 0..608
     assert main(_tracked()) == 1
     assert capsys.readouterr().err == "error: ball outside the crop in 500 of 500 tracked frames\n"
+    assert shell.rendered == []
+
+
+def test_cli_refuses_a_path_beyond_the_right_edge(
+    shell: Shell, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # ffmpeg silently clamps an x past the right edge, so only the check before the render
+    # can notice a path that left the picture (carried from the S-02 review, F4).
+    def too_far(
+        frames: FrameRange, track: BallTrack, source_width: int, centre: CropBox, fps: Fraction
+    ) -> CropPath:
+        return CropPath(
+            x=np.full(frames.n_frames, 1400, dtype=np.int64),
+            fallback=np.zeros(frames.n_frames, dtype=np.bool_),
+        )
+
+    monkeypatch.setattr(cli, "crop_path", too_far)
+    assert main(_tracked()) == 1
+    assert "right picture edge" in capsys.readouterr().err
     assert shell.rendered == []

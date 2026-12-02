@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ai_reel_montage.core.camera import BallTrack, crop_path
+from ai_reel_montage.core.camera import BallTrack, ball_centre, check_follow, crop_path
 from ai_reel_montage.core.framing import centre_crop
 from ai_reel_montage.core.window import FrameRange
 from ai_reel_montage.shell.tracking import (
@@ -104,7 +104,7 @@ def test_ball_is_inside_the_crop_over_the_whole_match(tracking_file: Path) -> No
     assert int(positioned.sum()) == 94415
 
     centre = centre_crop(SOURCE_WIDTH, 1080)
-    path = crop_path(frames, track, SOURCE_WIDTH, centre)
+    path = crop_path(frames, track, SOURCE_WIDTH, centre, Fraction(50))
     width = centre.width
     assert len(path.x) == frames.n_frames
     assert np.all(path.x % 2 == 0)
@@ -117,11 +117,10 @@ def test_ball_is_inside_the_crop_over_the_whole_match(tracking_file: Path) -> No
     assert np.all(at_samples <= sample_x)
     assert np.all(sample_x < at_samples + width)
 
-    # Frames between two neighbouring positioned samples stay between those samples' own crops.
-    left = np.flatnonzero(positioned[:-1] & positioned[1:])
-    crop_at_sample = path.x[track.frame_idx]
-    low = np.minimum(crop_at_sample[left], crop_at_sample[left + 1])
-    high = np.maximum(crop_at_sample[left], crop_at_sample[left + 1])
-    for offset in (1, 2):  # the two frames between samples three frames apart
-        between = path.x[track.frame_idx[left] + offset]
-        assert np.all((low <= between) & (between <= high))
+    # Every tracked frame, between the samples too: the interpolated ball is inside its crop.
+    # The counts are asserted as well, because `passed` is true when nothing was checked.
+    result = check_follow(path, ball_centre(frames, track), SOURCE_WIDTH, width)
+    assert result.passed
+    assert result.tracked == 283_155
+    assert result.inside == 283_155
+    assert result.fallback == 14_314

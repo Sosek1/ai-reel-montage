@@ -185,7 +185,7 @@ def _raw_frames(source: Path, frames: FrameRange, vf: str, frame_bytes: int) -> 
 
 def _real_path(tracking_file: Path, frames: FrameRange) -> CropPath:
     track = load_ball_track(tracking_file, frames, FPS)
-    return crop_path(frames, track, 1920, centre_crop(1920, 1080))
+    return crop_path(frames, track, 1920, centre_crop(1920, 1080), FPS)
 
 
 def test_moving_crop_pixels_match_numpy_slicing(source_video: Path, tracking_file: Path) -> None:
@@ -225,7 +225,7 @@ def test_two_ball_following_renders_are_byte_identical(
     frames = FrameRange(19_300, 100)
     crop = centre_crop(1920, 1080)
     track = load_ball_track(tracking_file, frames, FPS)
-    path = crop_path(frames, track, 1920, crop)
+    path = crop_path(frames, track, 1920, crop, FPS)
     assert not np.isnan(ball_centre(frames, track)).any()
     a, b = tmp_path / "a.mp4", tmp_path / "b.mp4"
     render_clip(source_video, frames, FPS, crop, a, path)

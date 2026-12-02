@@ -96,7 +96,7 @@ def _follow(
 ) -> tuple[CropPath, str]:
     """Read the track, build the crop path and its check; raises when the ball leaves the crop."""
     track = load_ball_track(tracking, frames, fps)
-    path = crop_path(frames, track, width, crop)
+    path = crop_path(frames, track, width, crop, fps)
     check = check_follow(path, ball_centre(frames, track), width, crop.width)
     if not check.passed:
         raise CameraPathError(
