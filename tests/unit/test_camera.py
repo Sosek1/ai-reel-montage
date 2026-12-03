@@ -154,7 +154,10 @@ def test_smoothed_path_at_the_right_touchline_stays_inside_the_picture() -> None
     assert result.passed
 
 
-def test_frames_between_samples_are_interpolated_linearly() -> None:
+def test_a_two_sample_track_comes_out_as_a_straight_line() -> None:
+    # Not the rule, a consequence of it: a straight line is in the smoother's null space, so two
+    # samples are fitted exactly. For a longer track the path turns between samples, which is why
+    # the whole-match test no longer asserts the crop stays between its neighbours' crops.
     path = _path(_track([0, 3], [1000.0, 1030.0]), 0, 4)
     assert path.x.tolist() == [696, 706, 716, 726]
 
@@ -284,7 +287,11 @@ def test_window_not_starting_on_the_sample_grid() -> None:
     assert not path.fallback[0]
 
 
-def test_run_without_ball_is_crossed_in_a_straight_line() -> None:
+def test_the_interpolated_ball_crosses_a_run_in_a_straight_line_and_its_frames_are_flagged() -> (
+    None
+):
+    # About `ball_centre` and the flags, not the crop: the ball the check judges against is still
+    # interpolated linearly across a run, while the crop bridges it along the smooth path.
     track = _gap_track()
     frames = FrameRange(0, 10)
     assert ball_centre(frames, track)[3] == 900.0

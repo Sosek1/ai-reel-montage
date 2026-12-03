@@ -209,7 +209,9 @@ def camera_centre(  # noqa: PLR0913, PLR0917
             f"({crop_width} px)"
         )
     if len(track.frame_idx) >= 2:
-        step = _sample_step(track)
+        # The step is rejected here, before the degenerate cases return: a non-uniform track is a
+        # broken track whatever its ball positions are. It is read again where it is used.
+        _sample_step(track)
     positioned = ~np.isnan(track.x)
     if not positioned.any():
         return np.full(frames.n_frames, np.nan, dtype=np.float64)
@@ -219,7 +221,7 @@ def camera_centre(  # noqa: PLR0913, PLR0917
     grid = _smoothed_grid(
         track.frame_idx[positioned],
         track.x[positioned],
-        penalty_for_cutoff(params.cutoff_hz, fps, step),
+        penalty_for_cutoff(params.cutoff_hz, fps, _sample_step(track)),
         (low, high),
         params,
     )

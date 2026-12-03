@@ -7,7 +7,7 @@
 - **Date**: 2026-12-03
 - **Verdict**: APPROVED
 - **Findings**: 0 critical, 1 warning, 4 observations
-- **Triage**: F1 fixed on 2026-12-03; F2–F5 stay open as observations (carried in `follow-ups/review-fixes.md`)
+- **Triage**: complete on 2026-12-03 — F1, F3, F4, F5 fixed; F2 recorded (its fix is S-04's work, see `follow-ups/review-fixes.md`)
 
 ## Verdicts
 
@@ -177,7 +177,11 @@ Read as code, not as names:
 - **Fix**: Nothing to change now. Record it as the S-04 entry point: `bounds` and `allowed`
   become per-grid-point arrays, `max_offset` becomes a share of the per-frame crop width, and
   `check_follow` / `acceleration_samples` take an array width.
-- **Decision**: PENDING
+- **Decision**: RECORDED — no code change here by design; its own fix is "nothing to change now".
+  Making the crop width per frame is S-04's work and S-03's plan forbids it ("No zoom and no
+  vertical motion — S-04"). The five call sites, the grid-space vs frame-space mapping and the
+  widening route through `_smoothed_grid`'s `bounds`/`allowed` are written up in
+  `follow-ups/review-fixes.md` for the S-04 session, the same way S-02's F4 was carried here.
 
 ### F3 — Two test names left from S-02 now describe the rule S-03 removed
 
@@ -196,7 +200,10 @@ Read as code, not as names:
   the crop is no longer crossed in a straight line.
 - **Fix**: Rename to what they assert — e.g. `test_a_two_sample_track_comes_out_as_a_straight_line`
   and `test_the_interpolated_ball_crosses_a_run_in_a_straight_line_and_the_frames_are_flagged`.
-- **Decision**: PENDING
+- **Decision**: FIXED — renamed to `test_a_two_sample_track_comes_out_as_a_straight_line` and
+  `test_the_interpolated_ball_crosses_a_run_in_a_straight_line_and_its_frames_are_flagged`, each
+  with a comment saying what it does and does not promise (the first that a longer track turns
+  between samples, the second that it is about `ball_centre` and the flags, not the crop).
 
 ### F4 — `step` is bound conditionally in `camera_centre`
 
@@ -213,7 +220,10 @@ Read as code, not as names:
   of giving the centre crop; that is defensible but undocumented.
 - **Fix**: Move `step = _sample_step(track)` into the branch that uses it (just above the
   `penalty_for_cutoff` call), leaving the non-uniform rejection where the rule needs it.
-- **Decision**: PENDING
+- **Decision**: FIXED — the conditional binding is gone: `_sample_step(track)` is called for its
+  rejection where the guard is (with a comment saying so) and read again inline at the
+  `penalty_for_cutoff` call that uses it. No name is now bound on one path and read on another.
+  Behaviour is unchanged — the function is pure and deterministic, and the full suite is green.
 
 ### F5 — The residual tremor is the one open quality point and has no owner yet
 
@@ -232,4 +242,8 @@ Read as code, not as names:
 - **Fix**: Raise it as an Open Roadmap Question alongside question 6 (false detections) and
   question on per-clip parameters, naming the even-pixel rounding and the render route as the
   first suspect, so S-06's watchability verdict has it on the list rather than rediscovering it.
-- **Decision**: PENDING
+- **Decision**: FIXED — added as Open Roadmap Question 7 in `context/foundation/roadmap.md`,
+  owned by the user, not blocking S-04 and on S-06's list before the watchability verdict is read
+  as a verdict on the camera. It names both suspects (the even-pixel rounding on the render
+  route, then the cut-off), the reversal figures that rule out the smoother chasing samples, and
+  that nothing has been measured either way.
