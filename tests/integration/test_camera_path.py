@@ -37,15 +37,27 @@ MAX_RMS_ACCELERATION = 450.0
 MAX_PEAK_ACCELERATION = 3_500.0
 CUT_INDEPENDENCE_PX = 2.0
 LONG_CONTEXT_S = 30
+# How many frames must survive the acceleration measure's exclusions (fallback frames and frames
+# where the centre sits on a clamp bound). Without a floor the two acceleration bounds can be met
+# by measuring less: a path that spends more time at a touchline shrinks the measured set instead
+# of failing. Measured with this rule and the product context: 2 691 of 2 998 on window A (276
+# clamped, 25 fallback), 2 936 of 2 998 on window B (60 clamped). Moves with the bounds, in the
+# same commit.
+MIN_ACCELERATION_SAMPLES_A = 2_600
+MIN_ACCELERATION_SAMPLES_B = 2_900
 
 
 def _crop_width() -> int:
     return centre_crop(SOURCE_WIDTH, 1080).width
 
 
-@pytest.mark.parametrize("frames", [WINDOW_A, WINDOW_B], ids=["window-A", "window-B"])
+@pytest.mark.parametrize(
+    ("frames", "min_samples"),
+    [(WINDOW_A, MIN_ACCELERATION_SAMPLES_A), (WINDOW_B, MIN_ACCELERATION_SAMPLES_B)],
+    ids=["window-A", "window-B"],
+)
 def test_evaluation_windows_meet_the_smoothness_bounds(
-    tracking_file: Path, frames: FrameRange
+    tracking_file: Path, frames: FrameRange, min_samples: int
 ) -> None:
     centre = centre_crop(SOURCE_WIDTH, 1080)
     track = load_ball_track(tracking_file, frames, FPS, context_frames(FPS))
@@ -54,6 +66,8 @@ def test_evaluation_windows_meet_the_smoothness_bounds(
     acceleration = acceleration_samples(centres, path.fallback, FPS, SOURCE_WIDTH, centre.width)
     reversals = reversals_per_minute(path.x, FPS)
     figures = f"{reversals:.1f} / {rms(acceleration):.0f} / {peak(acceleration):.0f}"
+    # The bounds below mean nothing unless the measure was applied to most of the window.
+    assert len(acceleration) >= min_samples, f"{len(acceleration)} of {frames.n_frames - 2} frames"
     assert reversals <= MAX_REVERSALS_PER_MINUTE, figures
     assert rms(acceleration) <= MAX_RMS_ACCELERATION, figures
     assert peak(acceleration) <= MAX_PEAK_ACCELERATION, figures
