@@ -305,11 +305,19 @@ already framed. Measured per 2-second block:
 
 | | A, t=0–14 s | A, t=16–34 s | A, t=40–48 s | B, t=0–52 s | B, t=54–58 s |
 | --- | --- | --- | --- | --- | --- |
-| what it is | build-up | **the cross into the box** | dead, ball out | midfield build-up | **the goalmouth shot** |
+| what it is | build-up | **the ball arrives in the box, and the phase around it** | dead, ball out | midfield build-up | **the goalmouth shot** |
 | median box height | 67–70 px | 106–126 px | 184–288 px | 64–92 px | 173–178 px |
 
 It rises at **both** decisive moments, in both windows, and it is the only candidate measured
 that does. It also rises in A's dead tail, which is its failure case (finding 4).
+
+One nuance the per-2-second series makes plain and the summary row flattens: in window A the
+operator does **not** zoom on the instant the ball flies. The ball's fastest stretch is t=4–14 s
+(peaks 1 168–2 327 px/s) and the box heights are still 67–69 px there; they jump to 121 px at
+t=16 s, as the ball arrives, and the eighteen seconds that follow are the **calmer** phase around
+the penalty area (mostly 210–1 047 px/s, one spike of 2 020 at t=32 s). Window B is the opposite:
+there the operator zooms straight onto the shot, where the ball is fastest. That difference is
+the whole of why the operator-led rule costs 1.74 crop-widths/s in A and 3.21 in B (finding 7).
 
 This is not a signal any source in stage 1 proposes. Its logic is that the recording already
 contains a human editor's judgement about when to come close, and the box heights are the cheapest
