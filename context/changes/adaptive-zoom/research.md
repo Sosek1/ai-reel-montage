@@ -9,7 +9,7 @@ tags: [research, adaptive-zoom, camera-path, zoom, envelope, sendcmd, evaluation
 status: complete
 last_updated: 2026-12-05
 last_updated_by: Claude Opus 5
-last_updated_note: "Follow-up 2026-12-05: the user's viewing verdict and their question about choosing the zoom per clip. The shake is the render route, not the width rule; the tremor is a property of the width and not of the clip, so a per-clip chooser only makes sense as a budget, and only if the render route keeps a width-dependent quantum."
+last_updated_note: "Follow-up 2026-12-05: the user's viewing verdict, their question about choosing the zoom per clip, and F9 on how big a render-route change really is — including the case for shipping S-04 on the route that already works and leaving the tremor to its own slice. Research does not pick between them."
 ---
 
 # Research: S-04 adaptive-zoom — synthesis and measurements on the evaluation windows
@@ -805,9 +805,11 @@ starts at 0, and `scale` adjusts SAR, so `setsar=1` is not optional. Stage 1's 2
 `perspective` with `eval=frame` as a third route, measured by two vendors at 0.011–0.1 px wobble
 against `zoompan`'s 0.27 px on stills.
 
-**None of this was rendered here.** It is the first thing `/10x-plan` should settle, and it is
-worth settling *before* the width rule is chosen, because every row of F1 moves if the route
-changes — and the choice in Open Question 1 was made against clips carrying the worse tremor.
+**None of this was rendered here**, and F9 lists what could go wrong with it. It is the first
+thing `/10x-plan` should settle — but "settle" includes deciding *not* to change the route, which
+F9 argues is a legitimate outcome. What is certain either way is that every row of F1 moves if
+the route changes, and that the choice in Open Question 1 was made against clips carrying the
+worse tremor.
 
 ### F4. Two clips added for the user
 
@@ -897,7 +899,8 @@ to choose. **A parameter tuned against F6 today would be tuned against an artefa
 The order that follows: (1) settle the render route and re-measure F1; (2) re-render the pairs;
 (3) answer Open Question 1 on clips that carry the real tremor; (4) only then ask whether a
 tightness budget is still worth having. Steps 1 and 2 belong to `/10x-plan`; steps 3 and 4 are
-the user's.
+the user's. If step 1 ends in "keep the `crop` route" (F9), steps 2 and 3 still happen — on the
+clips already rendered — and step 4 becomes live rather than premature.
 
 ### F8. What F6 adds to the open questions
 
@@ -911,3 +914,55 @@ the user's.
   measurement loop; the tremor is the same curve in both windows and needs no per-clip choice,
   only a threshold.
 
+### F9. How big a change this really is, and the case for not making it
+
+Written because F3 and F7 read as though changing the render route were settled. It is not, and
+the slice's scope turns on it.
+
+**What a route change does and does not touch.**
+
+- **Untouched:** the camera rule itself. S-02's following crop and S-03's smoother, the inclusion
+  reweighting, the cut-off, the fallback flags. The core computes a **centre and a width**; that
+  is route-agnostic, and finding 7 already measures the whole chain without naming a route.
+- **Touched anyway, whatever is decided:** `shell/video.py`. Stage 2 established that `crop`'s
+  `w` is not a per-frame expression, so `crop_x_expression`'s flat-sum trick cannot carry the
+  width and the delivery mechanism had to change to `sendcmd` **regardless of tremor**. The shell
+  was never going to survive this slice unchanged.
+- **The one earlier assumption that genuinely reopens:** `core/camera.py`'s rule that crop x is
+  rounded to an **even** integer. Its module docstring gives the reason explicitly — "ffmpeg
+  silently rounds an odd x down" — so it is a rule that exists for `crop` and for nothing else.
+  On a scale-first route it moves or disappears, and it has a named test.
+
+So the change is narrower than "rewriting the render": it is the shell, which was already in
+scope, plus one rounding rule with one test.
+
+**Three ways the new route could still be the wrong choice**, none of them measured here:
+
+1. **It trades a quantisation for a resampling.** The `crop` route resamples once, from a fixed
+   window size; a scale-first route resamples the **whole 1920x1080 picture at a continuously
+   varying factor, every frame**. That can shimmer on fine texture, and the frame is mostly
+   grass. Stage 1's 2.6 vendor numbers favouring `perspective` and `scale` were measured **on
+   stills**, not on a panning camera over turf.
+2. **Cost is unmeasured.** Stage 2's A4 says it plainly: scaling the full picture every frame
+   rather than a ~608 px strip "is the obvious cost; it was not measured". Today's route costs
+   nothing extra (finding 11, 71–107 s against S-03's 86–101 s).
+3. **Byte-identity is unestablished there.** On the `crop` + `sendcmd` route it is measured on
+   the real recording, two runs, one sha256 (finding 11). On a scale-first route nobody has
+   checked, and `change.md` names byte-identical output as a guardrail that does not move.
+
+**The case for shipping on the route that works.** `sendcmd` + `crop` is measured, byte-identical,
+free in render time, and carries `w`, `h`, `x` and `y` per frame. S-04's own outcome — a crop that
+is wide while the play builds and tight at the decisive moment — is deliverable on it today, at
+the tremor F1 quantifies. The tremor is **Open Roadmap Question 7**, raised against S-03 and
+parked there as a render-route matter; this document gives it its first numbers and its first
+candidate fix, which is a good reason to make it a slice of its own rather than to absorb it here.
+
+**The risk of the other choice** is that S-04 stops being "the crop width becomes a function of
+time" and becomes "the render route is rebuilt and the crop width becomes a function of time",
+with an unmeasured cost, an unverified guarantee and a new artefact class — in a slice whose
+acceptance test is the user watching two clips.
+
+**This is the plan's first decision and research does not make it.** Both paths are defensible on
+what is measured here. What research can say is that the two questions are separable: the width
+rule is chosen on content (findings 4–7) and the tremor is a property of the route (F1, F6), so
+neither answer forces the other.
