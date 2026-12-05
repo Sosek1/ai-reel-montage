@@ -7,8 +7,9 @@ repository: ai-reel-montage
 topic: "S-04 adaptive-zoom, research stage 3 of 3: synthesis of the web findings and the knowledge base, closed by measurement on the two evaluation windows — which signal says 'tighten now', how a width becomes a crop without jitter, and what only watching can decide"
 tags: [research, adaptive-zoom, camera-path, zoom, envelope, sendcmd, evaluation-windows]
 status: complete
-last_updated: 2026-12-03
+last_updated: 2026-12-05
 last_updated_by: Claude Opus 5
+last_updated_note: "Side-by-side pair clips built in out/s04-research/pairs/; Open Question 1 now points at them."
 ---
 
 # Research: S-04 adaptive-zoom — synthesis and measurements on the evaluation windows
@@ -650,8 +651,8 @@ Reproducibility across a scipy or ffmpeg upgrade is as unestablished as S-03 lef
 ### For the user — before `/10x-plan`
 
 **1. Which width rule, given what it costs?** This is the slice's one real choice and it cannot
-be settled by numbers: all three keep the ball in frame, all three are deterministic, and they
-differ in what they look like. Clips are rendered in `out/s04-research/` (git-ignored, 1080x1920,
+be settled by numbers: all of them keep the ball in frame, all of them are deterministic, and
+they differ in what they look like. Clips are rendered in `out/s04-research/` (git-ignored, 1080x1920,
 60 s each, both windows).
 
 | | what it does | measured price |
@@ -661,9 +662,22 @@ differ in what they look like. Clips are rendered in `out/s04-research/` (git-ig
 | **(c) ball travel alone** | tight when the ball stays local, wide when it is about to travel | goes **wide** at both decisive moments and tight over dead time — the opposite of the stated intent, but the calmest camera |
 | **(d) keep 608 fixed** | S-04 builds the mechanism and ships it at a constant width | no zoom |
 
-Watch `A-fixed.mp4` against `A-operator.mp4` and `B-fixed.mp4` against `B-operator.mp4` first;
-that pair is the whole question. `A-operator+travel.mp4` and `B-operator+travel.mp4` are
-option (b).
+Side-by-side clips are in `out/s04-research/pairs/` as `<window>-<left>-vs-<right>.mp4`, two
+1080x1920 renders of the same source frames next to each other, labelled (2160x1920, 60 s; a
+viewing aid built from the finished renders, not a render route). Three pairs per window:
+
+- `A-fixed-vs-operator.mp4` and `B-fixed-vs-operator.mp4` — **(d) against (a)**; this pair is the
+  whole question, watch it first;
+- `A-fixed-vs-operator+travel.mp4` and `B-fixed-vs-operator+travel.mp4` — (d) against (b);
+- `A-operator-vs-operator+travel.mp4` and `B-operator-vs-operator+travel.mp4` — (a) against (b),
+  i.e. how much of the effect the safe maximum gives away.
+
+Option (c) is not rendered; its behaviour is the "ball travel" row of finding 7's tables.
+
+One thing a single frame of `B-fixed-vs-operator.mp4` at t=56 s already shows and no metric here
+measures: at the goalmouth shot the operator-led crop is tight enough that the group of players
+the fixed crop holds no longer fits. The ball stays in frame — that is the guardrail — but the
+people around it do not.
 
 **2. Must S-04 behave over dead time?** Window A's last 19 s are a dead ball and a near-empty
 frame, and every candidate's weakest behaviour is there (finding 4). The windows are raw 60-second
