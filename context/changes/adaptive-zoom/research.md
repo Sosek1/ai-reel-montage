@@ -9,7 +9,7 @@ tags: [research, adaptive-zoom, camera-path, zoom, envelope, sendcmd, evaluation
 status: complete
 last_updated: 2026-12-05
 last_updated_by: Claude Opus 5
-last_updated_note: "Side-by-side pair clips built in out/s04-research/pairs/; Open Question 1 now points at them."
+last_updated_note: "User watched the pairs: the adaptive rules do come closer, but the fixed crop is steadier. Follow-up 2026-12-05 separates the two causes by measurement; the shake is the render route, not the width rule."
 ---
 
 # Research: S-04 adaptive-zoom — synthesis and measurements on the evaluation windows
@@ -715,3 +715,112 @@ the game, or whether it should be slower still, is a taste question the clips an
 9. **A validation of the command file before the render.** Stage 2's A3.3 — an invalid command is
    logged and ignored while ffmpeg exits 0 with the right frame count — now has four commands per
    line to get wrong, and `render_clip`'s frame-count guard cannot see any of them.
+
+## Follow-up 2026-12-05: the user watched the pairs, and what the shake turned out to be
+
+**What the user said.** Watching `out/s04-research/pairs/`: operator-led and operator+travel do
+come closer than the fixed crop, as intended — **but the fixed crop is steadier, it shakes less.**
+Both adaptive rules, not one of them. No choice was made between (a)–(d).
+
+That report separates into two measurable causes, and neither is the signal.
+
+### F1. A motionless point of the pitch already wobbles, and tightening magnifies it
+
+`crop` works in integers, and `core/camera.py` rounds crop x to **even**, so a point the ideal
+(unrounded) crop would hold perfectly still still jumps in the output. Measured as the
+output-pixel error of such a point against the same mapping computed from the unrounded centre
+and width:
+
+| window | rule | median w | centre: RMS / worst frame-to-frame jump | crop edge: RMS / worst jump |
+| --- | --- | --- | --- | --- |
+| A | fixed (today) | 608 | 1.00 / **3.54 px** | 1.00 / **3.54 px** |
+| A | constant 480, no zoom | 480 | 1.25 / 4.49 px | 1.25 / 4.49 px |
+| A | operator-led | 480 | 1.24 / 4.90 px | 1.37 / **7.12 px** |
+| A | operator ∨ travel | 550 | 1.15 / 4.30 px | 1.34 / 6.29 px |
+| B | fixed (today) | 608 | 1.01 / 3.52 px | 1.01 / 3.52 px |
+| B | constant 480, no zoom | 480 | 1.30 / 4.45 px | 1.30 / 4.45 px |
+| B | operator-led | 580 | 1.11 / 4.57 px | 1.26 / 5.61 px |
+| B | operator ∨ travel | 588 | 1.07 / 3.78 px | 1.30 / 4.98 px |
+
+**This is the first number anyone has put on `change.md`'s evidence 4.9** (the residual tremor
+seen after S-03, suspected to be the even-pixel stepping): at today's fixed width it is 1.00 px
+RMS with jumps to 3.54 px.
+
+Two readings.
+
+- **Tightening alone raises it 25–30%**, with no zoom involved — the constant-480 rows. One even
+  step of crop x is `1080/w` output pixels (finding 12), 1.78 px at 608 and 2.25 px at 480.
+- **A varying width adds a second, distinct wobble, and its signature is that the crop edge is
+  worse than the centre.** At a fixed width the two columns are identical to two decimals
+  (1.00/1.00, 3.54/3.54), because nothing rescales the picture. Once the width moves, every 2 px
+  step of `w` rescales the whole frame, which displaces a point at the edge by up to `1080/w`
+  again — worst jump 7.12 px against 4.90 at the centre, window A.
+
+So the user is seeing both, and `operator ∨ travel` — whose **peak pan** is within 3% of the
+fixed crop's, though its RMS acceleration is 9–18% above it (finding 7) — shakes mostly for the
+second reason.
+
+### F2. The adaptive rule is not the nervous one; a tight crop is
+
+A constant 480 px crop, no zoom at all, was measured through the same chain:
+
+| window | rule | peak pan, crop-widths/s | RMS acceleration | reweight repeats |
+| --- | --- | --- | --- | --- |
+| A | fixed 608 | 1.73 | 577 | 21 |
+| A | **constant 480** | **2.84** | **1 004** | 23 |
+| A | operator-led | 1.74 | 714 | 25 |
+| B | fixed 608 | 1.23 | 561 | 21 |
+| B | **constant 480** | **2.57** | **776** | 28 |
+| B | operator-led | 3.21 | 851 | 35 |
+
+In window A a constant tight crop is **worse than the adaptive one on both motion metrics**,
+because operator-led is tight only around the cross and sits at 607–608 through the fast
+build-up at t=4–14 s. Window B is the other way round, for the reason finding 7 already gives:
+there the tightening lands on the one moment the ball is fastest.
+
+**The consequence for the slice:** "wide while it builds, tight at the decisive moment" is, on
+window A, *cheaper* in camera motion than any constant tightening. The zoom is not what makes the
+picture nervous. How tight it goes is.
+
+### F3. The fix is in the render route, and it is independent of which width rule wins
+
+Both causes in F1 come from the same place: `crop`'s integer, even-rounded geometry, magnified by
+`1080/w` on the way to the output. Nothing in the core can remove it.
+
+[arithmetic, untested] Stage 2's A4 records a second route — `scale` with `eval=frame` to a
+per-frame size, then a **fixed** `crop` of 1080x1920 — and measured that `scale` does *not* round
+to even (a constant `w=601` came out as 601). On that route the position quantum is **1 output
+pixel** rather than `1080/w` ≈ 1.8–2.5, and the width is continuous rather than stepping by 2
+source pixels. By the arithmetic of F1 that would put the adaptive rules **below today's fixed
+crop** on tremor. Stage 2 also names its two edges: `scale`'s `n` starts at 1 where `crop`'s
+starts at 0, and `scale` adjusts SAR, so `setsar=1` is not optional. Stage 1's 2.6 names
+`perspective` with `eval=frame` as a third route, measured by two vendors at 0.011–0.1 px wobble
+against `zoompan`'s 0.27 px on stills.
+
+**None of this was rendered here.** It is the first thing `/10x-plan` should settle, and it is
+worth settling *before* the width rule is chosen, because every row of F1 moves if the route
+changes — and the choice in Open Question 1 was made against clips carrying the worse tremor.
+
+### F4. Two clips added for the user
+
+`out/s04-research/` gains `A-const480.mp4` and `B-const480.mp4` — the crop held at a constant
+480 px, no zoom — and `pairs/` gains `A-fixed-vs-const480.mp4`, `B-fixed-vs-const480.mp4`,
+`A-const480-vs-operator.mp4` and `B-const480-vs-operator.mp4`.
+
+`<window>-fixed-vs-const480.mp4` is the test of F1: a constant tighter crop with no zoom at all.
+If it shakes about as much as operator-led does, the shake is the render route and not the width
+rule, and Open Question 1 should be re-watched after F3 is settled. If it is visibly steadier
+than operator-led, the width's own stepping dominates and F3 matters more still.
+
+### F5. What this does to the open questions
+
+- **Open Question 1 is not answered and should not be answered yet.** The verdict "they come
+  closer but shake more" was formed against clips that carry a tremor F3 says is removable. The
+  honest order is: settle the render route, re-render, then choose.
+- **Open Question 3 (how tight) gains weight.** F1 and F2 both scale with how tight the crop
+  goes, and nothing else in the slice does. 486 px (2.22×) rather than 426 px (2.54×) would cost
+  about a sixth of the tremor increase and halve the motion cost of finding 3.
+- **Open Roadmap Question 7 is no longer only a note.** It has a number at the fixed width
+  (1.00 px RMS, 3.54 px worst jump), a cause, and a candidate fix. It stops being a curiosity
+  about S-03 and becomes a prerequisite of S-04.
+
