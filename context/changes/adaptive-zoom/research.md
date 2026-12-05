@@ -9,7 +9,7 @@ tags: [research, adaptive-zoom, camera-path, zoom, envelope, sendcmd, evaluation
 status: complete
 last_updated: 2026-12-05
 last_updated_by: Claude Opus 5
-last_updated_note: "User watched the pairs: the adaptive rules do come closer, but the fixed crop is steadier. Follow-up 2026-12-05 separates the two causes by measurement; the shake is the render route, not the width rule."
+last_updated_note: "Follow-up 2026-12-05: the user's viewing verdict and their question about choosing the zoom per clip. The shake is the render route, not the width rule; the tremor is a property of the width and not of the clip, so a per-clip chooser only makes sense as a budget, and only if the render route keeps a width-dependent quantum."
 ---
 
 # Research: S-04 adaptive-zoom — synthesis and measurements on the evaluation windows
@@ -729,18 +729,18 @@ That report separates into two measurable causes, and neither is the signal.
 `crop` works in integers, and `core/camera.py` rounds crop x to **even**, so a point the ideal
 (unrounded) crop would hold perfectly still still jumps in the output. Measured as the
 output-pixel error of such a point against the same mapping computed from the unrounded centre
-and width:
+and width the core actually produced (no video involved):
 
 | window | rule | median w | centre: RMS / worst frame-to-frame jump | crop edge: RMS / worst jump |
 | --- | --- | --- | --- | --- |
 | A | fixed (today) | 608 | 1.00 / **3.54 px** | 1.00 / **3.54 px** |
 | A | constant 480, no zoom | 480 | 1.25 / 4.49 px | 1.25 / 4.49 px |
-| A | operator-led | 480 | 1.24 / 4.90 px | 1.37 / **7.12 px** |
-| A | operator ∨ travel | 550 | 1.15 / 4.30 px | 1.34 / 6.29 px |
+| A | operator-led | 480 | 1.24 / 4.90 px | 1.33 / **6.90 px** |
+| A | operator ∨ travel | 550 | 1.15 / 4.30 px | 1.28 / 6.28 px |
 | B | fixed (today) | 608 | 1.01 / 3.52 px | 1.01 / 3.52 px |
 | B | constant 480, no zoom | 480 | 1.30 / 4.45 px | 1.30 / 4.45 px |
-| B | operator-led | 580 | 1.11 / 4.57 px | 1.26 / 5.61 px |
-| B | operator ∨ travel | 588 | 1.07 / 3.78 px | 1.30 / 4.98 px |
+| B | operator-led | 580 | 1.11 / 4.57 px | 1.22 / 5.59 px |
+| B | operator ∨ travel | 588 | 1.07 / 3.78 px | 1.18 / 4.97 px |
 
 **This is the first number anyone has put on `change.md`'s evidence 4.9** (the residual tremor
 seen after S-03, suspected to be the even-pixel stepping): at today's fixed width it is 1.00 px
@@ -754,7 +754,7 @@ Two readings.
   worse than the centre.** At a fixed width the two columns are identical to two decimals
   (1.00/1.00, 3.54/3.54), because nothing rescales the picture. Once the width moves, every 2 px
   step of `w` rescales the whole frame, which displaces a point at the edge by up to `1080/w`
-  again — worst jump 7.12 px against 4.90 at the centre, window A.
+  again — worst jump 6.90 px against 4.90 at the centre, window A.
 
 So the user is seeing both, and `operator ∨ travel` — whose **peak pan** is within 3% of the
 fixed crop's, though its RMS acceleration is 9–18% above it (finding 7) — shakes mostly for the
@@ -823,4 +823,83 @@ than operator-led, the width's own stepping dominates and F3 matters more still.
 - **Open Roadmap Question 7 is no longer only a note.** It has a number at the fixed width
   (1.00 px RMS, 3.54 px worst jump), a cause, and a candidate fix. It stops being a curiosity
   about S-03 and becomes a prerequisite of S-04.
+
+### F6. Could the engine choose the tightness per clip, by measuring first? (user's question, 2026-12-05)
+
+The user's reading — "the further out, the steadier; the closer in, the shakier" — is exactly
+right, and it is geometry, not an artefact. One even-pixel step of crop x is `1080/w` output
+pixels, so the step grows as the crop narrows. Measured at constant widths, with no zoom:
+
+| w | 1080/w | A: tremor RMS / p99 / worst jump | B: the same | A peak pan | B peak pan |
+| --- | --- | --- | --- | --- | --- |
+| 608 | 1.78 | 1.00 / 3.22 / 3.54 | 1.01 / 3.25 / 3.52 | 1.73 | 1.23 |
+| 560 | 1.93 | 1.08 / 3.45 / 3.84 | 1.10 / 3.53 / 3.82 | 2.06 | 1.51 |
+| 520 | 2.08 | 1.16 / 3.73 / 4.14 | 1.18 / 3.83 / 4.11 | 2.39 | 1.93 |
+| 480 | 2.25 | 1.25 / 3.98 / 4.49 | 1.30 / 4.14 / 4.45 | 2.84 | 2.57 |
+| 450 | 2.40 | 1.32 / 4.38 / 4.74 | 1.36 / 4.34 / 4.66 | 3.09 | 2.97 |
+| 426 | 2.54 | 1.38 / 4.50 / 5.01 | 1.44 / 4.60 / 4.93 | 3.59 | 3.21 |
+| 400 | 2.70 | 1.38 / 4.57 / 5.01 | 1.47 / 4.63 / 4.95 | 3.89 | 3.78 |
+| 380 | 2.84 | 1.41 / 4.56 / 5.01 | 1.46 / 4.64 / 5.02 | 4.43 | 4.19 |
+
+**The tremor at a given width is a property of the width, not of the clip.** Window B's figures
+sit 1.2–6.0% above window A's at every width on the grid. The peak pan does differ between the
+clips (−29% at 608) but the gap closes as the crop tightens (−3% to −10% below 450 px), because
+at a tight width both windows are dominated by having to chase the ball.
+
+**So "measure the clip and pick the version that shakes least" is degenerate.** Measured on the
+grid, that criterion picks **608 px in both windows** — the widest candidate offered — because
+tremor is monotone in tightness and barely reads the material. It would pick the widest in every
+clip, which is to say it would turn the zoom off.
+
+**The same idea in a well-posed shape does work: pick the tightest width whose tremor stays
+within a budget set once.** Measured:
+
+| budget on the worst frame-to-frame jump | window A chooses | window B chooses |
+| --- | --- | --- |
+| 3.6 px | 608 px, pan 1.73 w/s | 608 px, pan 1.23 w/s |
+| 4.0 px | 560 px, pan 2.06 w/s | 560 px, pan 1.51 w/s |
+| 4.5 px | 480 px, pan 2.84 w/s | 480 px, pan 2.57 w/s |
+| 5.0 px | 450 px, pan 3.09 w/s | **400 px**, pan 3.78 w/s |
+
+Only the loosest budget separates the two windows, and that is the row where the tremor has
+saturated (the worst jump stops growing past 426 px), so it is the least trustworthy row of the
+table.
+
+**It is cheap enough to do.** The whole sweep — 8 widths × 2 windows, each a full solve — took
+**0.22 s, 0.014 s per candidate**, and no video was touched: the tremor is arithmetic on the
+arrays the core already produces. A chooser is a loop over a fixed grid with a fixed comparison,
+so it stays deterministic and the byte-identical guarantee is untouched.
+
+**And the per-clip adaptation the user asked for in `change.md` 4.16 is already happening, one
+level up.** The operator-led rule produces a median width of **480 px in window A and 580 px in
+window B** from the same constants, because the two clips genuinely want different tightness
+(finding 6). That adaptation reads the *content*. A tremor budget would adapt to a property of
+the **render route**, which is a different kind of thing and belongs in a different place.
+
+### F7. Why none of this should be built yet
+
+Every number in F1 and F6 is measured on the `crop` route, whose position quantum is `1080/w`.
+F3 says that quantum is probably removable: `scale` with `eval=frame` into a fixed 1080x1920
+crop has a quantum of **1 output pixel**, independent of w, and a continuous width.
+
+If that holds, the whole F6 table collapses — the tremor stops growing as the crop tightens, the
+budget stops binding anywhere in the usable range, and a per-clip chooser would have nothing left
+to choose. **A parameter tuned against F6 today would be tuned against an artefact.**
+
+The order that follows: (1) settle the render route and re-measure F1; (2) re-render the pairs;
+(3) answer Open Question 1 on clips that carry the real tremor; (4) only then ask whether a
+tightness budget is still worth having. Steps 1 and 2 belong to `/10x-plan`; steps 3 and 4 are
+the user's.
+
+### F8. What F6 adds to the open questions
+
+- **A new question for the plan:** should `PathParams` carry a tremor budget at all, or a plain
+  width range? F6 says a budget only earns its place if the render route keeps a width-dependent
+  quantum. Decide after F3, not before.
+- **Open Question 3 (how tight) is the same question as the budget**, read from the other end.
+  The grid in F6 is the material for it.
+- **"Different videos may want different parameters" (4.16) is confirmed for the signal and not
+  for the tremor.** The operator-led envelope adapts per clip by construction and needs no
+  measurement loop; the tremor is the same curve in both windows and needs no per-clip choice,
+  only a threshold.
 
