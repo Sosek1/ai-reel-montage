@@ -1,9 +1,9 @@
 ---
 change_id: adaptive-zoom
 title: Adaptive zoom
-status: planned
+status: plan_reviewed
 created: 2026-12-03
-updated: 2026-12-05
+updated: 2026-12-06
 archived_at: null
 ---
 
@@ -34,4 +34,4 @@ archived_at: null
 - **Guardrail that does not move:** the play never leaves frame (PRD guardrail, FR-005). Zoom may tighten on the decisive moment only while the ball, and the action around it, stay inside the crop. Output must stay byte-identical on re-runs, and render time must stay in minutes.
 - **Evaluation set:** the two windows named in the roadmap's `## Evaluation set`, 06:10-07:10 (source frames 18 500-21 500) and 18:35-19:35 (55 750-58 750). "Wide while building, tight at the decisive moment" can only be judged by watching rendered clips, so the user's viewing of those two is the acceptance judgement, as in S-03; the always-in-frame part is verified automatically. A window crossing a no-ball run may be added later; it is left out on purpose so zoom is not confounded with the fallback rule.
 - **Out of scope (belongs to later slices or is parked):** multi-window assembly (S-05), the watchability verdict (S-06), slow-motion / zoom-punch (parked, v2 candidate, Open Roadmap Question 3), rejecting implausible ball jumps (Open Roadmap Question 6), the cause of the residual tremor (Question 7), choosing players by identity (Question 2), vertical camera motion. No technique or architecture is proposed here.
-- **Next step:** `/10x-research adaptive-zoom` (Fable).
+- **Next step:** triage `reviews/plan-review.md` (verdict REVISE, 2 critical / 4 warnings / 3 observations, all pending) with `/10x-plan-review context/changes/adaptive-zoom/reviews/plan-review.md` (Fable); implementation starts only after that.
