@@ -5,22 +5,31 @@ counts the frames of the result itself and only then renames it over the output.
 neither the output nor that temporary file: both are written or removed here. Both tools get
 argument lists, never a shell string: the recording's file name holds spaces, brackets and
 non-ASCII characters.
+
+ffmpeg also fails silently while exiting 0 (it clamps a crop x it cannot honour and ignores an
+invalid ``sendcmd`` command, logging it), so a render that wrote anything to stderr is a failed
+render. What it ignores without a word (a misspelt target, a late timestamp) only a picture test
+can see; the geometry is validated in the core before it gets here.
 """
 
 import contextlib
 import json
+import os
+import re
 import subprocess
+import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
-from ai_reel_montage.core.camera import CropPath, crop_x_expression
+from ai_reel_montage.core.camera import OUT_H, OUT_W, RenderWindows, sendcmd_text
 from ai_reel_montage.core.framing import OUTPUT_HEIGHT, OUTPUT_WIDTH, CropBox
 from ai_reel_montage.core.window import FrameRange, duration_time, seek_time
 
-# Linux caps a single command-line argument at 131 072 bytes; the crop expression is one argument.
-MAX_EXPRESSION_CHARS = 100_000
+# A command-file path goes into the filtergraph text, where ``:`` ``,`` ``'`` ``[`` ``\`` and
+# spaces are special; only these characters are accepted in it.
+_FILTER_SAFE_PATH = re.compile(r"^[A-Za-z0-9_./-]+$")
 
 
 class VideoError(RuntimeError):
@@ -37,7 +46,8 @@ class SourceInfo:
     total_frames: int
 
 
-def _run(args: list[str]) -> str:
+def _run(args: list[str], *, silent: bool = False) -> str:
+    """Run a tool; with ``silent``, anything on its stderr is a failure even on exit 0."""
     try:
         result = subprocess.run(args, capture_output=True, text=True, check=False)
     except OSError as exc:
@@ -46,6 +56,8 @@ def _run(args: list[str]) -> str:
         raise VideoError(
             f"{args[0]} failed with status {result.returncode}: {result.stderr.strip()}"
         )
+    if silent and result.stderr.strip():
+        raise VideoError(f"{args[0]} reported problems: {result.stderr.strip()}")
     return result.stdout
 
 
@@ -151,12 +163,20 @@ def _publishing(source: Path, output: Path, n_frames: int) -> Iterator[Path]:
                 partial.unlink(missing_ok=True)
 
 
-def crop_filter(crop: CropBox, path: CropPath | None) -> str:
-    """The ``crop=...`` filter: fixed as in S-01, or with x as a quoted expression in ``n``."""
-    if path is None:
-        return f"crop={crop.width}:{crop.height}:{crop.x}:{crop.y}"
-    # Single quotes keep the expression's commas from splitting the filter chain.
-    return f"crop={crop.width}:{crop.height}:x='{crop_x_expression(path.x)}':y={crop.y}"
+def crop_filter(crop: CropBox) -> str:
+    """The fixed ``crop=...`` filter of the render without a camera path (S-01)."""
+    return f"crop={crop.width}:{crop.height}:{crop.x}:{crop.y}"
+
+
+def video_filter(crop: CropBox, windows: RenderWindows | None, command_file: Path | None) -> str:
+    """The ``-vf`` text: the fixed crop, or ``sendcmd`` + ``scale`` + fixed crop on the path."""
+    if windows is None or command_file is None:
+        return f"{crop_filter(crop)},scale={OUTPUT_WIDTH}:{OUTPUT_HEIGHT},setsar=1"
+    # Frame 0's values are baked in; the command file repeats them as belt and braces.
+    return (
+        f"sendcmd=f={command_file},scale={int(windows.scaled_w[0])}:{int(windows.scaled_h[0])},"
+        f"crop={OUT_W}:{OUT_H}:{int(windows.x[0])}:{int(windows.y[0])}:exact=1,setsar=1"
+    )
 
 
 def _render_command(  # noqa: PLR0913, PLR0917 - one argument per command ingredient
@@ -165,7 +185,8 @@ def _render_command(  # noqa: PLR0913, PLR0917 - one argument per command ingred
     fps: Fraction,
     crop: CropBox,
     target: Path,
-    path: CropPath | None = None,
+    windows: RenderWindows | None = None,
+    command_file: Path | None = None,
 ) -> list[str]:
     return [
         "ffmpeg",
@@ -186,7 +207,7 @@ def _render_command(  # noqa: PLR0913, PLR0917 - one argument per command ingred
         "-t",
         duration_time(frames.n_frames, fps),
         "-vf",
-        f"{crop_filter(crop, path)},scale={OUTPUT_WIDTH}:{OUTPUT_HEIGHT},setsar=1",
+        video_filter(crop, windows, command_file),
         "-c:v",
         "libx264",
         "-preset",
@@ -208,25 +229,46 @@ def _render_command(  # noqa: PLR0913, PLR0917 - one argument per command ingred
     ]
 
 
+@contextlib.contextmanager
+def _command_file(windows: RenderWindows, fps: Fraction) -> Iterator[Path]:
+    """Write the ``sendcmd`` text to a filtergraph-safe temporary file; remove it afterwards."""
+    text = sendcmd_text(windows, fps)
+    handle, name = tempfile.mkstemp(prefix="reel-sendcmd-", suffix=".txt")
+    path = Path(name)
+    try:
+        with os.fdopen(handle, "w", encoding="ascii") as stream:
+            stream.write(text)
+        if not _FILTER_SAFE_PATH.match(name):
+            raise VideoError(f"temporary directory path {name!r} is unsafe in a filtergraph")
+        yield path
+    except OSError as exc:
+        raise VideoError(f"cannot write the command file: {exc}") from exc
+    finally:
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
+
+
 def render_clip(  # noqa: PLR0913, PLR0917 - signature fixed by the S-02 plan
     source: Path,
     frames: FrameRange,
     fps: Fraction,
     crop: CropBox,
     output: Path,
-    path: CropPath | None = None,
+    windows: RenderWindows | None = None,
 ) -> None:
     """Render ``frames`` of ``source`` as a 1080x1920 clip at ``output``, atomically.
 
-    With ``path`` the crop x follows it, one value per output frame; without, the crop is fixed.
+    With ``windows`` the scale and crop follow them, one geometry per output frame; without, the
+    crop is fixed. A render during which ffmpeg wrote anything to stderr fails, even on exit 0.
     """
-    if path is not None:
-        if len(path.x) != frames.n_frames:
-            raise VideoError(f"crop path has {len(path.x)} positions for {frames.n_frames} frames")
-        if len(crop_x_expression(path.x)) > MAX_EXPRESSION_CHARS:
-            raise VideoError(
-                f"crop expression exceeds {MAX_EXPRESSION_CHARS} characters; "
-                "the window is too long for one render"
-            )
-    with _publishing(source, output, frames.n_frames) as partial:
-        _run(_render_command(source, frames, fps, crop, partial, path))
+    if windows is None:
+        with _publishing(source, output, frames.n_frames) as partial:
+            _run(_render_command(source, frames, fps, crop, partial), silent=True)
+        return
+    if len(windows) != frames.n_frames:
+        raise VideoError(f"render geometry has {len(windows)} entries for {frames.n_frames} frames")
+    with (
+        _publishing(source, output, frames.n_frames) as partial,
+        _command_file(windows, fps) as commands,
+    ):
+        _run(_render_command(source, frames, fps, crop, partial, windows, commands), silent=True)

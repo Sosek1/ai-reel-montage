@@ -69,7 +69,9 @@ def test_file_ending_before_the_window_end_stops_at_its_last_sample() -> None:
 
 def test_stops_reading_after_the_track_is_complete() -> None:
     good = json.dumps({"metadata": {"video_fps": 50.0, "stride": 3}, "frames": []})[:-2]
-    records = [{"frame_idx": 3 * k, "ball": {"x": 100.0 + k}} for k in range(4)]
+    records = [
+        {"frame_idx": 3 * k, "ball": {"x": 100.0 + k, "y": 1.0}, "players": []} for k in range(4)
+    ]
     body = ",".join(json.dumps(r) for r in records)
     # Valid up to the sample at frame 9; everything after it is garbage.
     doc = io.BytesIO((good + body + ",{ this is not json").encode())
@@ -80,7 +82,7 @@ def test_stops_reading_after_the_track_is_complete() -> None:
 
 
 def test_one_frame_window_on_a_positioned_sample_needs_that_sample_only() -> None:
-    body = json.dumps({"frame_idx": 6, "ball": {"x": 100.0}})
+    body = json.dumps({"frame_idx": 6, "ball": {"x": 100.0, "y": 1.0}, "players": []})
     doc = io.BytesIO(('{"frames": [' + body + ",{ this is not json").encode())
     track = read_ball_track(doc, FrameRange(6, 1), 3, context_frames=0)
     assert track.frame_idx.tolist() == [6]
@@ -172,7 +174,9 @@ def test_context_stops_at_the_ends_of_the_file() -> None:
 
 def test_reading_stops_once_the_context_is_complete() -> None:
     good = json.dumps({"metadata": {"video_fps": 50.0, "stride": 3}, "frames": []})[:-2]
-    records = [{"frame_idx": 3 * k, "ball": {"x": 100.0 + k}} for k in range(8)]
+    records = [
+        {"frame_idx": 3 * k, "ball": {"x": 100.0 + k, "y": 1.0}, "players": []} for k in range(8)
+    ]
     body = ",".join(json.dumps(r) for r in records)
     # Valid up to frame 21; everything after it is garbage.
     doc = io.BytesIO((good + body + ",{ this is not json").encode())
@@ -189,3 +193,62 @@ def test_zero_context_is_the_position_before_to_the_position_after() -> None:
 def test_negative_context_is_rejected() -> None:
     with pytest.raises(ValueError, match="context_frames"):
         read_ball_track(_doc(_grid([10, 20])), FrameRange(0, 2), 3, context_frames=-1)
+
+
+def _players_doc(players: Any, ball: Any = None) -> io.BytesIO:
+    ball = {"x": 10.0, "y": 20.0} if ball is None else ball
+    record = {"frame_idx": 0, "ball": ball, "players": players}
+    text = json.dumps({"metadata": {}, "frames": [record]}).replace('"HUGE"', "1e999")
+    return io.BytesIO(text.encode())  # 1e999 is valid JSON; it parses to a non-finite float
+
+
+def _read_one(doc: io.BytesIO) -> Any:
+    return read_ball_track(doc, FrameRange(0, 1), 3, context_frames=0)
+
+
+def _box(top: float, bottom: float) -> dict[str, Any]:
+    return {"bbox": [0.0, top, 10.0, bottom]}
+
+
+def test_reader_returns_median_box_height_per_record() -> None:
+    track = _read_one(_players_doc([_box(0, 60), _box(10, 80), _box(5, 105)]))  # 60, 70, 100
+    assert track.box_height.tolist() == [70.0]
+    even = _read_one(_players_doc([_box(0, 60), _box(0, 80)]))
+    assert even.box_height.tolist() == [70.0]
+
+
+def test_record_without_players_list_is_an_error() -> None:
+    record = {"frame_idx": 0, "ball": {"x": 1.0, "y": 1.0}}
+    doc = io.BytesIO(json.dumps({"metadata": {}, "frames": [record]}).encode())
+    with pytest.raises(TrackingError, match=r"frame 0.*players"):
+        _read_one(doc)
+    with pytest.raises(TrackingError, match="players"):
+        _read_one(_players_doc(None))
+
+
+def test_empty_players_array_gives_nan() -> None:
+    assert np.isnan(_read_one(_players_doc([])).box_height).all()
+
+
+@pytest.mark.parametrize(
+    "player",
+    [
+        {},
+        {"bbox": [1, 2, 3]},
+        {"bbox": [1, 2, 3, "x"]},
+        {"bbox": None},
+        "player",
+        {"bbox": [0, 0, 1, "HUGE"]},
+    ],
+)
+def test_malformed_bbox_is_an_error(player: Any) -> None:
+    with pytest.raises(TrackingError, match="frame 0"):
+        _read_one(_players_doc([player]))
+
+
+def test_ball_y_is_read_with_the_same_rules_as_x() -> None:
+    track = read_ball_track(_doc(_grid([10, None, 30])), FrameRange(0, 7), 3, context_frames=0)
+    assert track.y[[0, 2]].tolist() == [1.0, 1.0] and np.isnan(track.y[1])
+    for ball in ({"x": 1.0}, {"x": 1.0, "y": "up"}, {"x": 1.0, "y": "HUGE"}, {"x": 1.0, "y": None}):
+        with pytest.raises(TrackingError, match="frame 0"):
+            _read_one(_players_doc([], ball=ball))

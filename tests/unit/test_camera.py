@@ -10,25 +10,19 @@ from ai_reel_montage.core.camera import (
     BallTrack,
     CameraPath,
     CameraPathError,
-    CropPath,
     FollowCheck,
     PathParams,
     RenderWindows,
     ball_centre,
     ball_centre_y,
-    ball_inside,
     camera_centre,
     camera_path,
     check_follow,
-    check_window_follow,
     context_frames,
-    crop_path,
-    crop_x_expression,
-    even_round_up,
     scale_geometry,
     sendcmd_text,
 )
-from ai_reel_montage.core.framing import CropBox, centre_crop
+from ai_reel_montage.core.framing import centre_crop
 from ai_reel_montage.core.smoothing import penalty_for_cutoff, smooth
 from ai_reel_montage.core.window import FrameRange
 from ai_reel_montage.core.zoom import ZoomParams, width_series
@@ -36,6 +30,7 @@ from ai_reel_montage.core.zoom import ZoomParams, width_series
 SOURCE_WIDTH = 1920
 SOURCE_HEIGHT = 1080
 CENTRE = centre_crop(SOURCE_WIDTH, 1080)  # 608 wide at x 656
+HALF = SOURCE_HEIGHT * 9 / 32  # half of the widest exactly-9:16 window, 303.75
 FPS = Fraction(50)
 NAN = float("nan")
 
@@ -54,14 +49,8 @@ def _frames_of(track: BallTrack) -> FrameRange:
     return FrameRange(int(track.frame_idx[0]), int(track.frame_idx[-1] - track.frame_idx[0]) + 1)
 
 
-def _path(
-    track: BallTrack,
-    start: int,
-    n: int,
-    centre: CropBox = CENTRE,
-    params: PathParams = DEFAULT_PARAMS,
-) -> CropPath:
-    return crop_path(FrameRange(start, n), track, SOURCE_WIDTH, centre, FPS, params)
+def _path(track: BallTrack, start: int, n: int, params: PathParams = DEFAULT_PARAMS) -> CameraPath:
+    return camera_path(FrameRange(start, n), track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS, params)
 
 
 def _centre(
@@ -81,9 +70,17 @@ def _unconstrained(track: BallTrack) -> NDArray[np.float64]:
     return smooth(values, weights, penalty_for_cutoff(0.25, FPS, 3))
 
 
-def _hand_path(xs: list[int], fallback: list[bool] | None = None) -> CropPath:
-    flags = fallback if fallback is not None else [False] * len(xs)
-    return CropPath(x=np.array(xs, dtype=np.int64), fallback=np.array(flags, dtype=np.bool_))
+def _checked(frames: FrameRange, track: BallTrack) -> FollowCheck:
+    path = camera_path(frames, track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS)
+    windows = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)
+    return check_follow(
+        windows,
+        path,
+        ball_centre(frames, track),
+        ball_centre_y(frames, track),
+        SOURCE_WIDTH,
+        SOURCE_HEIGHT,
+    )
 
 
 def _gap_track() -> BallTrack:
@@ -100,18 +97,12 @@ def _jump_track() -> BallTrack:
 # --- the rule -------------------------------------------------------------------------------
 
 
-def test_crop_is_centred_on_the_ball_at_a_sample_frame() -> None:
-    path = _path(_track([0], [1000.0]), 0, 1)
-    assert path.x.tolist() == [696]
-
-
 def test_a_still_ball_gives_a_still_centred_crop() -> None:
     track = _sampled(np.full(100, 1000.0))
     frames = _frames_of(track)
-    path = crop_path(frames, track, SOURCE_WIDTH, CENTRE, FPS)
-    assert set(path.x.tolist()) == {696}
+    path = camera_path(frames, track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS)
+    assert np.abs(path.centre - 1000.0).max() < 1e-6
     assert not path.fallback.any()
-    assert np.abs(_centre(track, frames) - 1000.0).max() < 1e-6
 
 
 def test_a_straight_run_is_followed_without_lag() -> None:
@@ -123,8 +114,8 @@ def test_a_straight_run_is_followed_without_lag() -> None:
 def test_jitter_around_a_slow_run_is_removed() -> None:
     k = np.arange(100)
     track = _sampled(400.0 + 12.0 * k + 5.0 * (-1.0) ** k)
-    path = crop_path(_frames_of(track), track, SOURCE_WIDTH, CENTRE, FPS)
-    assert (np.diff(path.x) >= 0).all()
+    path = camera_path(_frames_of(track), track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS)
+    assert (np.diff(np.round(path.centre)) >= 0).all()
 
 
 def test_ball_is_never_farther_than_the_limit_from_the_crop_centre() -> None:
@@ -135,34 +126,34 @@ def test_ball_is_never_farther_than_the_limit_from_the_crop_centre() -> None:
     assert lag.max() > CENTRE.width / 2
     centres = _centre(track, frames)
     assert np.abs(centres[track.frame_idx] - track.x).max() <= 280.0 + 1e-9
-    path = crop_path(frames, track, SOURCE_WIDTH, CENTRE, FPS)
-    assert check_follow(path, ball_centre(frames, track), SOURCE_WIDTH, CENTRE.width).passed
+    assert _checked(frames, track).passed
 
 
-@pytest.mark.parametrize(("start", "end", "expected_x"), [(1000.0, 5.0, 0), (920.0, 1915.0, 1312)])
+@pytest.mark.parametrize(
+    ("start", "end", "expected_centre"), [(1000.0, 5.0, HALF), (920.0, 1915.0, 1920 - HALF)]
+)
 def test_inclusion_converges_with_the_ball_at_the_touchline(
-    start: float, end: float, expected_x: int
+    start: float, end: float, expected_centre: float
 ) -> None:
     xs = np.r_[np.full(30, start), np.linspace(start, end, 12)[1:-1], np.full(60, end)]
     track = _sampled(xs)
     frames = _frames_of(track)
-    path = crop_path(frames, track, SOURCE_WIDTH, CENTRE, FPS)
-    assert path.x[-1] == expected_x
-    assert check_follow(path, ball_centre(frames, track), SOURCE_WIDTH, CENTRE.width).passed
+    path = camera_path(frames, track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS)
+    assert path.centre[-1] == pytest.approx(expected_centre)
+    assert _checked(frames, track).passed
 
 
 def test_smoothed_path_at_the_right_touchline_stays_inside_the_picture() -> None:
     # The F4 case of the S-02 review: a fast run to the line. The bare smoother's centre goes
-    # beyond the clamp range; only the clamp keeps the crop inside, and check_follow's refusal of
-    # an x past the right edge is what would catch a path that did not.
+    # beyond the clamp range; only the clamp keeps the crop inside, and the check on the integer
+    # geometry would catch a path that did not.
     xs = np.r_[np.full(30, 1000.0), np.linspace(1000.0, 1800.0, 12)[1:-1], np.full(60, 1800.0)]
     track = _sampled(xs)
     frames = _frames_of(track)
     assert _unconstrained(track).max() > SOURCE_WIDTH - CENTRE.width / 2
-    path = crop_path(frames, track, SOURCE_WIDTH, CENTRE, FPS)
-    assert path.x.max() <= 1312
-    result = check_follow(path, ball_centre(frames, track), SOURCE_WIDTH, CENTRE.width)
-    assert result.passed
+    path = camera_path(frames, track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS)
+    assert path.centre.max() <= SOURCE_WIDTH - HALF + 1e-9
+    assert _checked(frames, track).passed
 
 
 def test_a_two_sample_track_comes_out_as_a_straight_line() -> None:
@@ -170,35 +161,20 @@ def test_a_two_sample_track_comes_out_as_a_straight_line() -> None:
     # samples are fitted exactly. For a longer track the path turns between samples, which is why
     # the whole-match test no longer asserts the crop stays between its neighbours' crops.
     path = _path(_track([0, 3], [1000.0, 1030.0]), 0, 4)
-    assert path.x.tolist() == [696, 706, 716, 726]
+    assert path.centre.tolist() == pytest.approx([1000.0, 1010.0, 1020.0, 1030.0])
 
 
 def test_crop_is_clamped_at_both_picture_edges() -> None:
-    track = _track([0, 3], [3.51, 1917.05])
-    path = _path(track, 0, 4)
-    assert path.x[0] == 0
-    assert path.x[3] == 1312
-    centres = ball_centre(FrameRange(0, 4), track)
-    assert ball_inside(path, centres, CENTRE.width)[[0, 3]].all()
-
-
-def test_right_clamp_stays_even_when_the_margin_is_odd() -> None:
-    # Source 1921 wide: the margin is 1313, the largest even x is 1312.
-    path = crop_path(FrameRange(0, 1), _track([0], [1919.0]), 1921, CENTRE, FPS)
-    assert path.x.tolist() == [1312]
-
-
-def test_even_rounding_takes_ties_upward() -> None:
-    values = np.array([655.0, 656.0, 657.0, 658.0, 659.0, 656.5, 0.0], dtype=np.float64)
-    # numpy.round would send 657 to 656; ties go up.
-    assert even_round_up(values).tolist() == [656, 656, 658, 658, 660, 656, 0]
+    path = _path(_track([0, 3], [3.51, 1917.05]), 0, 4)
+    assert path.centre[0] == pytest.approx(HALF)
+    assert path.centre[3] == pytest.approx(1920 - HALF)
 
 
 def test_run_without_ball_is_bridged_without_a_jump_and_flagged_as_fallback() -> None:
     xs = np.r_[np.full(11, 600.0), np.full(9, NAN), np.full(11, 1000.0)]
     track = _sampled(xs)  # samples 0..30, a run without ball from 33 to 57, then 60..90
     frames = _frames_of(track)
-    path = crop_path(frames, track, SOURCE_WIDTH, CENTRE, FPS)
+    path = camera_path(frames, track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS)
     assert path.fallback[31:60].all()
     assert not path.fallback[:31].any()
     assert not path.fallback[60:].any()
@@ -210,7 +186,7 @@ def test_window_starting_inside_a_run_without_ball() -> None:
     xs = np.r_[600.0 + 4.0 * np.arange(31), np.full(20, NAN), 800.0 + 12.0 * np.arange(60)]
     track = _sampled(xs)  # positioned 0..90, run 93..150, positioned again from 153
     frames = FrameRange(100, 231)  # to the last sample, frame 330
-    path = crop_path(frames, track, SOURCE_WIDTH, CENTRE, FPS)
+    path = camera_path(frames, track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS)
     junction = 153 - 100
     assert path.fallback[:junction].all()
     assert not path.fallback[junction:].any()
@@ -223,30 +199,20 @@ def test_frames_before_the_first_position_hold_it() -> None:
     track = _track([0, 3, 6, 9], [NAN, 1000.0, 1030.0, 1060.0])
     centres = _centre(track, FrameRange(0, 10))
     assert (centres[:3] == centres[3]).all()
-    path = _path(track, 0, 10)
-    assert path.fallback.tolist()[:3] == [True, True, True]
+    assert _path(track, 0, 10).fallback.tolist()[:3] == [True, True, True]
 
 
 def test_frames_after_the_last_position_hold_it() -> None:
     track = _track([0, 3, 6, 9], [1000.0, 1030.0, 1060.0, NAN])
     centres = _centre(track, FrameRange(0, 10))
     assert (centres[6:] == centres[6]).all()
-    path = _path(track, 0, 10)
-    assert path.fallback.tolist()[7:] == [True, True, True]
-
-
-@pytest.mark.parametrize("track", [_track([0, 3], [NAN, NAN]), _track([], [])])
-def test_track_without_any_position_gives_the_centre_crop(track: BallTrack) -> None:
-    path = _path(track, 10, 5)
-    assert path.x.tolist() == [656] * 5
-    assert path.fallback.all()
-    assert np.isnan(_centre(track, FrameRange(10, 5))).all()
+    assert _path(track, 0, 10).fallback.tolist()[7:] == [True, True, True]
 
 
 def test_single_positioned_sample_gives_a_constant_crop() -> None:
     track = _track([0, 3, 6], [NAN, 1000.0, NAN])
     path = _path(track, 0, 7)
-    assert path.x.tolist() == [696] * 7
+    assert path.centre.tolist() == [1000.0] * 7
     assert path.fallback.tolist() == [True, True, True, False, True, True, True]
 
 
@@ -281,20 +247,20 @@ def test_same_track_gives_identical_bytes() -> None:
     track = _jump_track()
     frames = _frames_of(track)
     assert _centre(track, frames).tobytes() == _centre(track, frames).tobytes()
-    a = crop_path(frames, track, SOURCE_WIDTH, CENTRE, FPS)
-    b = crop_path(frames, track, SOURCE_WIDTH, CENTRE, FPS)
-    assert a.x.tobytes() == b.x.tobytes()
+    a = camera_path(frames, track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS)
+    b = camera_path(frames, track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS)
+    assert a.centre.tobytes() == b.centre.tobytes()
 
 
-def test_context_is_six_seconds_at_the_default_cutoff() -> None:
-    assert context_frames(FPS) == 300
+def test_context_is_ten_seconds_at_the_default_cutoffs() -> None:
+    assert context_frames(FPS) == 500
 
 
 def test_window_not_starting_on_the_sample_grid() -> None:
     track = _track([18999, 19002], [1000.0, 1030.0])
     path = _path(track, 19001, 1)
     assert ball_centre(FrameRange(19001, 1), track)[0] == pytest.approx(1020.0)
-    assert path.x.tolist() == [716]
+    assert path.centre[0] == pytest.approx(1020.0)
     assert not path.fallback[0]
 
 
@@ -306,8 +272,7 @@ def test_the_interpolated_ball_crosses_a_run_in_a_straight_line_and_its_frames_a
     track = _gap_track()
     frames = FrameRange(0, 10)
     assert ball_centre(frames, track)[3] == 900.0
-    path = _path(track, 0, 10)
-    assert path.fallback.tolist() == [False] + [True] * 8 + [False]
+    assert _path(track, 0, 10).fallback.tolist() == [False] + [True] * 8 + [False]
 
 
 def test_window_starting_inside_a_run_uses_the_sample_before_it() -> None:
@@ -315,34 +280,7 @@ def test_window_starting_inside_a_run_uses_the_sample_before_it() -> None:
     assert centres[0] == 1000.0  # 600 + (1500 - 600) * 4 / 9
 
 
-def test_ball_inside_reports_a_ball_outside_the_crop() -> None:
-    centres = np.array([1000.0, 1000.0, NAN])
-    path = _hand_path([0, 696, 696])
-    assert ball_inside(path, centres, 608).tolist() == [False, True, False]
-
-
-def test_crop_path_arrays_are_read_only() -> None:
-    path = _hand_path([0, 2])
-    with pytest.raises(ValueError):
-        path.x[0] = 4
-
-
 # --- types ----------------------------------------------------------------------------------
-
-
-def test_crop_path_with_odd_x_is_rejected() -> None:
-    with pytest.raises(CameraPathError):
-        _hand_path([0, 3])
-
-
-def test_crop_path_with_negative_x_is_rejected() -> None:
-    with pytest.raises(CameraPathError):
-        _hand_path([-2])
-
-
-def test_crop_path_with_unequal_array_lengths_is_rejected() -> None:
-    with pytest.raises(CameraPathError):
-        _hand_path([0, 2], [False])
 
 
 def test_track_with_non_increasing_frames_is_rejected() -> None:
@@ -359,98 +297,18 @@ def test_track_with_unequal_array_lengths_is_rejected() -> None:
 
 
 def test_check_counts_only_frames_that_are_not_fallback() -> None:
-    track = _gap_track()
-    frames = FrameRange(0, 10)
-    path = crop_path(frames, track, SOURCE_WIDTH, CENTRE, FPS)
-    result = check_follow(path, ball_centre(frames, track), SOURCE_WIDTH, CENTRE.width)
-    assert result == FollowCheck(tracked=2, inside=2, fallback=8)
-
-
-def test_check_never_counts_a_fallback_frame_as_inside() -> None:
-    # The fallback happens to assume a position that contains the centre; still not inside.
-    path = _hand_path([696, 696], [True, True])
-    result = check_follow(path, np.array([1000.0, 1000.0]), SOURCE_WIDTH, 608)
-    assert result == FollowCheck(tracked=0, inside=0, fallback=2)
+    assert _checked(FrameRange(0, 10), _gap_track()) == FollowCheck(tracked=2, inside=2, fallback=8)
 
 
 def test_check_of_a_track_without_any_position_counts_nothing_as_tracked() -> None:
-    frames = FrameRange(0, 6)
-    track = _track([], [])
-    path = crop_path(frames, track, SOURCE_WIDTH, CENTRE, FPS)
-    result = check_follow(path, ball_centre(frames, track), SOURCE_WIDTH, CENTRE.width)
+    result = _checked(FrameRange(0, 6), _track([], []))
     assert result == FollowCheck(tracked=0, inside=0, fallback=6)
-
-
-def test_check_reports_a_tracked_frame_outside_the_crop() -> None:
-    path = _hand_path([0, 696])
-    result = check_follow(path, np.array([1000.0, 1000.0]), SOURCE_WIDTH, 608)
-    assert result.inside < result.tracked
-    assert result == FollowCheck(tracked=2, inside=1, fallback=0)
-    assert not result.passed
 
 
 def test_check_passes_when_every_tracked_frame_is_inside() -> None:
     assert FollowCheck(tracked=2, inside=2, fallback=8).passed
     assert FollowCheck(tracked=0, inside=0, fallback=5).passed
-
-
-def test_check_rejects_a_path_beyond_the_right_edge() -> None:
-    path = _hand_path([1314])
-    with pytest.raises(CameraPathError):
-        check_follow(path, np.array([1500.0]), SOURCE_WIDTH, 608)
-
-
-def test_check_rejects_centres_of_a_different_length() -> None:
-    with pytest.raises(CameraPathError):
-        check_follow(_hand_path([0, 2]), np.array([1.0]), SOURCE_WIDTH, 608)
-
-
-# --- the expression -------------------------------------------------------------------------
-
-
-def _evaluate(expression: str, n: int) -> int:
-    """Evaluate the flat sum the way ffmpeg's ``gte`` does, for one frame number ``n``."""
-    total = 0
-    sign = 1
-    term = ""
-    for ch in expression + "+":
-        if ch in "+-":
-            if term:
-                if "*" in term:
-                    value, condition = term.split("*")
-                    threshold = int(condition.removeprefix("gte(n,").removesuffix(")"))
-                    total += sign * int(value) * (1 if n >= threshold else 0)
-                else:
-                    total += sign * int(term)
-            term = ""
-            sign = 1 if ch == "+" else -1
-        else:
-            term += ch
-    return total
-
-
-def test_expression_of_a_constant_path_is_a_single_number() -> None:
-    assert crop_x_expression(np.array([656, 656, 656], dtype=np.int64)) == "656"
-
-
-def test_expression_has_one_term_per_change() -> None:
-    x = np.array([656, 656, 660, 660, 658, 658, 658, 700], dtype=np.int64)
-    assert crop_x_expression(x) == "656+4*gte(n,2)-2*gte(n,4)+42*gte(n,7)"
-
-
-def test_expression_evaluates_back_to_the_path() -> None:
-    rng = np.random.default_rng(7)
-    x = (2 * rng.integers(0, 657, size=300)).astype(np.int64)
-    x[50:80] = x[50]  # a constant stretch among the changes
-    expression = crop_x_expression(x)
-    assert " " not in expression
-    assert [_evaluate(expression, n) for n in range(len(x))] == x.tolist()
-
-
-def test_expression_of_an_empty_path_is_rejected() -> None:
-    empty: NDArray[np.int64] = np.array([], dtype=np.int64)
-    with pytest.raises(CameraPathError):
-        crop_x_expression(empty)
+    assert not FollowCheck(tracked=2, inside=1, fallback=0).passed
 
 
 # --- the per-frame width (S-04, phase 2) ----------------------------------------------------
@@ -554,10 +412,7 @@ def test_the_fixed_rule_reproduces_a_constant_width_path() -> None:
     same = camera_centre(frames, track, SOURCE_WIDTH, np.full(len(track.frame_idx), W_MAX), FPS)
     assert path.centre.tobytes() == same.tobytes()
     assert np.abs(path.centre - ball_centre(frames, track)).max() < 0.01
-    assert (
-        path.fallback.tolist()
-        == crop_path(frames, track, SOURCE_WIDTH, CENTRE, FPS).fallback.tolist()
-    )
+    assert not path.fallback.any()
 
 
 def test_camera_path_carries_the_width_series_to_output_frames() -> None:
@@ -658,7 +513,7 @@ def test_tight_width_keeps_the_ball_inside_at_the_touchline() -> None:
     path = _camera(track, frames, params)
     assert path.width.min() < 430.0
     windows = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)
-    result = check_window_follow(
+    result = check_follow(
         windows,
         path,
         ball_centre(frames, track),
@@ -694,9 +549,7 @@ def _follow(
         width=np.full(n, W_MAX),
         fallback=np.array(fallback if fallback is not None else [False] * n, dtype=np.bool_),
     )
-    return check_window_follow(
-        windows, path, np.array(cx), np.array(cy), SOURCE_WIDTH, SOURCE_HEIGHT
-    )
+    return check_follow(windows, path, np.array(cx), np.array(cy), SOURCE_WIDTH, SOURCE_HEIGHT)
 
 
 def test_check_judges_the_rendered_window() -> None:

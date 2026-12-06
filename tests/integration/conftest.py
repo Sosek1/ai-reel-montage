@@ -6,6 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from ai_reel_montage.core.camera import BallTrack
+from ai_reel_montage.core.window import FrameRange
+from ai_reel_montage.shell.tracking import read_ball_track
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 # Set to 1 where the recording and ffmpeg are known to be present: a missing input then fails
 # the run instead of skipping, so the tier cannot turn green without verifying anything.
@@ -44,3 +48,11 @@ def tracking_file() -> Path:
             f"expected a single tracking file under transfer-*/, found: {names}", pytrace=False
         )
     return found[0]
+
+
+@pytest.fixture(scope="session")
+def match_track(tracking_file: Path) -> BallTrack:
+    """The whole match as one track (read once for the session; ~100 k samples)."""
+    frames = FrameRange(0, 297_469)
+    with tracking_file.open("rb") as stream:
+        return read_ball_track(stream, frames, 3, context_frames=0)

@@ -9,8 +9,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ai_reel_montage.core.camera import BallTrack, ball_centre, check_follow, crop_path
-from ai_reel_montage.core.framing import centre_crop
+from ai_reel_montage.core.camera import (
+    BallTrack,
+    PathParams,
+    ball_centre,
+    ball_centre_y,
+    camera_path,
+    check_follow,
+    scale_geometry,
+)
 from ai_reel_montage.core.window import FrameRange
 from ai_reel_montage.shell.tracking import (
     TrackingError,
@@ -22,6 +29,7 @@ from ai_reel_montage.shell.tracking import (
 pytestmark = pytest.mark.integration
 
 SOURCE_WIDTH = 1920
+SOURCE_HEIGHT = 1080
 _MEMORY_LIMIT_MB = 200
 
 
@@ -96,30 +104,39 @@ def test_late_window_is_read_in_bounded_memory(tracking_file: Path) -> None:
     assert peak_mb < _MEMORY_LIMIT_MB, f"peak {peak_mb:.0f} MB; a whole-file load takes ~2600 MB"
 
 
-def test_ball_is_inside_the_crop_over_the_whole_match(tracking_file: Path) -> None:
+def test_reader_fills_ball_y_and_box_heights(tracking_file: Path) -> None:
+    track = _read(tracking_file, FrameRange(19000, 500))
+    assert not np.isnan(track.y).any()
+    assert not np.isnan(track.box_height).any()
+    assert 20.0 < float(np.median(track.box_height)) < 250.0
+    assert float(track.y.min()) >= 0.0
+    assert float(track.y.max()) <= SOURCE_HEIGHT
+
+
+def test_ball_is_inside_the_crop_over_the_whole_match(match_track: BallTrack) -> None:
     frames = FrameRange(0, 297469)
-    track = _read(tracking_file, frames)
+    track = match_track
     assert len(track.frame_idx) == 99157
     positioned = ~np.isnan(track.x)
     assert int(positioned.sum()) == 94415
 
-    centre = centre_crop(SOURCE_WIDTH, 1080)
-    path = crop_path(frames, track, SOURCE_WIDTH, centre, Fraction(50))
-    width = centre.width
-    assert len(path.x) == frames.n_frames
-    assert np.all(path.x % 2 == 0)
-    assert path.x.min() >= 0
-    assert path.x.max() <= SOURCE_WIDTH - width
+    path = camera_path(
+        frames, track, SOURCE_WIDTH, SOURCE_HEIGHT, Fraction(50), PathParams(rule="fixed")
+    )
+    windows = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)
+    assert len(windows) == frames.n_frames
 
-    # Every positioned sample, compared with the value read from the file at its own frame.
-    at_samples = path.x[track.frame_idx[positioned]]
-    sample_x = track.x[positioned]
-    assert np.all(at_samples <= sample_x)
-    assert np.all(sample_x < at_samples + width)
-
-    # Every tracked frame, between the samples too: the interpolated ball is inside its crop.
-    # The counts are asserted as well, because `passed` is true when nothing was checked.
-    result = check_follow(path, ball_centre(frames, track), SOURCE_WIDTH, width)
+    # Every tracked frame, between the samples too: the interpolated ball is inside its window,
+    # in x and y. The counts are asserted as well, because `passed` is true when nothing was
+    # checked.
+    result = check_follow(
+        windows,
+        path,
+        ball_centre(frames, track),
+        ball_centre_y(frames, track),
+        SOURCE_WIDTH,
+        SOURCE_HEIGHT,
+    )
     assert result.passed
     assert result.tracked == 283_155
     assert result.inside == 283_155

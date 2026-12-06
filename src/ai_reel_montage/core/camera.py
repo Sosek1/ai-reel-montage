@@ -1,15 +1,10 @@
-"""Smoothed ball-following crop path: arrays in, arrays and text out.
+"""Smoothed ball-following camera path: arrays in, arrays and text out.
 
-Two routes live here until S-04 phase 3 removes the first:
-
-- the **old route** (``crop_path`` -> ``CropPath`` -> ``crop_x_expression``): one fixed integer
-  crop width, an even crop x per frame, ffmpeg ``crop`` with an expression. It still renders
-  the product;
-- the **new route** (``camera_path`` -> ``CameraPath`` -> ``scale_geometry`` -> ``RenderWindows``
-  -> ``sendcmd_text``): a width per frame from ``core.zoom``, carried through the same smoother
-  as per-sample bounds, and the render geometry of ffmpeg ``scale`` + a fixed 1080x1920 ``crop``
-  as a pure function of the path. ``check_window_follow`` judges that integer geometry mapped
-  back to source coordinates, in x and y.
+One route: ``camera_path`` -> ``CameraPath`` -> ``scale_geometry`` -> ``RenderWindows`` ->
+``sendcmd_text``. A width per frame comes from ``core.zoom`` and is carried through the smoother as
+per-sample bounds; the render geometry (ffmpeg ``scale`` + a fixed 1080x1920 ``crop``, both driven
+by ``sendcmd``) is a pure function of the path. ``check_follow`` judges that integer geometry
+mapped back to source coordinates, in x and y.
 
 Rules fixed here (each has a named test; "crop width" below is the width at that sample):
 
@@ -25,17 +20,14 @@ Rules fixed here (each has a named test; "crop width" below is the width at that
 - The centre is clamped to ``crop_width / 2 .. source_width - crop_width / 2`` (per sample for
   the solve, per output frame, with the interpolated width, for the result); before the first
   and after the last positioned sample the nearest value is held.
-- Crop x is ``centre - crop_width / 2`` rounded to the nearest even integer, ties upward
-  (``2 * floor(v / 2 + 1/2)``; ``numpy.round`` would round ties to even), then clamped to
-  ``0 .. source_width - crop_width``, the upper bound rounded down to even. ffmpeg silently
-  rounds an odd x down, so x is even here, and silently clamps an x past the right edge, which is
-  why ``check_follow`` refuses one.
 - Scale-route geometry, per output frame, with ``S_h = max(1920, round(H * 1080 / w))``,
   ``S_w = round(S_h * W / H)``, ``x = clip(round(centre * S_w / W - 540), 0, S_w - 1080)`` and
   ``y = (S_h - 1920) // 2`` (floor: odd ``S_h`` are ties, ``numpy.round`` would go to even).
 - A frame is a fallback frame unless it coincides with a positioned sample or lies between two
   positioned samples that are neighbours in the track. With no position at all, every frame is a
   fallback frame at the centre crop's x.
+- ffmpeg silently clamps an x it cannot honour, which is why the geometry is validated on
+  construction and the check judges the integer window actually rendered.
 - The check never counts a fallback frame as "inside", whatever position the fallback assumed.
 """
 
@@ -46,7 +38,6 @@ from fractions import Fraction
 import numpy as np
 from numpy.typing import NDArray
 
-from ai_reel_montage.core.framing import CropBox
 from ai_reel_montage.core.smoothing import penalty_for_cutoff, smooth
 from ai_reel_montage.core.window import FrameRange
 from ai_reel_montage.core.zoom import Rule, ZoomParams, width_series
@@ -100,22 +91,6 @@ class BallTrack:
             object.__setattr__(self, name, _frozen_copy(given))
         object.__setattr__(self, "frame_idx", _frozen_copy(self.frame_idx))
         object.__setattr__(self, "x", _frozen_copy(self.x))
-
-
-@dataclass(frozen=True, eq=False)
-class CropPath:
-    """One even crop x per output frame and a flag saying whether the fallback framed it."""
-
-    x: NDArray[np.int64]
-    fallback: NDArray[np.bool_]
-
-    def __post_init__(self) -> None:
-        if self.x.ndim != 1 or self.fallback.ndim != 1 or len(self.x) != len(self.fallback):
-            raise CameraPathError("x and fallback must be one-dimensional and of equal length")
-        if np.any(self.x < 0) or np.any(self.x % 2 != 0):
-            raise CameraPathError("crop x must be even and non-negative")
-        object.__setattr__(self, "x", _frozen_copy(self.x))
-        object.__setattr__(self, "fallback", _frozen_copy(self.fallback))
 
 
 @dataclass(frozen=True, eq=False)
@@ -218,11 +193,6 @@ def _fallback_flags(frames: FrameRange, track: BallTrack) -> NDArray[np.bool_]:
     return np.asarray(~tracked, dtype=np.bool_)
 
 
-def even_round_up(values: NDArray[np.float64]) -> NDArray[np.int64]:
-    """Nearest even integer, ties upward."""
-    return (2 * np.floor(values / 2 + 0.5)).astype(np.int64)
-
-
 @dataclass(frozen=True)
 class PathParams:
     """Constants of the smoothed path; data, so that a later version may choose them per clip."""
@@ -253,7 +223,7 @@ DEFAULT_PARAMS = PathParams()
 
 def context_frames(fps: Fraction, params: PathParams = DEFAULT_PARAMS) -> int:
     """Frames of track the smoother needs beyond a window's nearest positioned sample."""
-    return math.ceil(1.5 / params.cutoff_hz * float(fps))
+    return math.ceil(1.5 / min(params.cutoff_hz, params.signal_cutoff_hz) * float(fps))
 
 
 def _sample_step(track: BallTrack) -> int:
@@ -351,26 +321,6 @@ def camera_centre(  # noqa: PLR0913, PLR0917
     return np.asarray(np.clip(grid[index], low_frames, high_frames), dtype=np.float64)
 
 
-def crop_path(  # noqa: PLR0913, PLR0917
-    frames: FrameRange,
-    track: BallTrack,
-    source_width: int,
-    centre: CropBox,
-    fps: Fraction,
-    params: PathParams = DEFAULT_PARAMS,
-) -> CropPath:
-    """One even, in-range crop x per output frame by the module docstring's rule (old route)."""
-    widths = np.full(len(track.frame_idx), float(centre.width), dtype=np.float64)
-    centres = camera_centre(frames, track, source_width, widths, fps, params)
-    if np.isnan(centres).all():
-        x = np.full(frames.n_frames, centre.x, dtype=np.int64)
-    else:
-        raw = even_round_up(centres - centre.width / 2)
-        # The bound itself is kept even, so the clamp cannot produce an odd x on an odd margin.
-        x = np.clip(raw, 0, 2 * ((source_width - centre.width) // 2))
-    return CropPath(x=x, fallback=_fallback_flags(frames, track))
-
-
 def camera_path(  # noqa: PLR0913, PLR0917
     frames: FrameRange,
     track: BallTrack,
@@ -415,7 +365,7 @@ def scale_geometry(path: CameraPath, source_width: int, source_height: int) -> R
     return RenderWindows(scaled_w=scaled_w, scaled_h=scaled_h, x=x, y=y)
 
 
-def check_window_follow(  # noqa: PLR0913, PLR0917
+def check_follow(  # noqa: PLR0913, PLR0917
     windows: RenderWindows,
     path: CameraPath,
     centres_x: NDArray[np.float64],
@@ -477,34 +427,3 @@ def sendcmd_text(windows: RenderWindows, fps: Fraction) -> str:
         last_us = us
         lines.append(f"{us // 10**6}.{us % 10**6:06d} {', '.join(parts)};")
     return "\n".join(lines) + "\n"
-
-
-def ball_inside(path: CropPath, centres: NDArray[np.float64], crop_width: int) -> NDArray[np.bool_]:
-    """Per frame ``path.x <= centre < path.x + crop_width``; a NaN centre is never inside."""
-    return np.asarray((path.x <= centres) & (centres < path.x + crop_width), dtype=np.bool_)
-
-
-def check_follow(
-    path: CropPath, centres: NDArray[np.float64], source_width: int, crop_width: int
-) -> FollowCheck:
-    """Count tracked, inside and fallback frames; fallback frames are never inside."""
-    if len(centres) != len(path.x):
-        raise CameraPathError("centres and crop path differ in length")
-    if np.any(path.x > source_width - crop_width):
-        raise CameraPathError("crop x beyond the right picture edge")
-    tracked = ~path.fallback
-    inside = ball_inside(path, centres, crop_width) & tracked
-    return FollowCheck(
-        tracked=int(tracked.sum()), inside=int(inside.sum()), fallback=int(path.fallback.sum())
-    )
-
-
-def crop_x_expression(x: NDArray[np.int64]) -> str:
-    """Flat-sum ffmpeg expression in ``n``: the first value, then one term per change."""
-    if len(x) == 0:
-        raise CameraPathError("cannot build an expression for an empty crop path")
-    parts = [str(int(x[0]))]
-    for k in (np.flatnonzero(np.diff(x)) + 1).tolist():
-        step = int(x[k]) - int(x[k - 1])
-        parts.append(f"{'+' if step > 0 else '-'}{abs(step)}*gte(n,{k})")
-    return "".join(parts)

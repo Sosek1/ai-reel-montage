@@ -15,6 +15,10 @@ Rules fixed here (each has a named test):
   between stay, as NaN.
 - ``frame_idx`` is taken from the file and must advance by exactly ``stride`` from record to
   record: a repeated, decreasing or skipped number is a broken file, never repaired on the fly.
+- Each record also yields ``ball.y`` (NaN with no ball; a non-finite y is an error like x) and the
+  median of ``bbox[3] - bbox[1]`` over its ``players`` array (referees and goalkeepers included;
+  an empty array gives NaN). A record without a ``players`` list, or a player without a 4-number
+  ``bbox``, is a ``TrackingError``: the zoom signal is never guessed.
 - ijson hands back ``Decimal`` for non-integer numbers; everything is converted here, so only
   ``int``, ``float`` and ``None`` leave this module's ijson wrappers.
 """
@@ -25,7 +29,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, NamedTuple
 
 import ijson
 import numpy as np
@@ -46,6 +50,15 @@ class TrackingMetadata:
     stride: int
 
 
+class Sample(NamedTuple):
+    """One record: frame, ball x and y (``None`` / NaN without a ball), median player box height."""
+
+    frame_idx: int
+    x: float | None
+    y: float
+    box_height: float
+
+
 def _is_integer(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -54,8 +67,24 @@ def _is_number(value: object) -> bool:
     return isinstance(value, int | float | Decimal) and not isinstance(value, bool)
 
 
-def _sample(record: object) -> tuple[int, float | None]:
-    """One ``frames`` element as ``(frame_idx, ball x or None)``; anything else is an error."""
+def _median_box_height(frame_idx: int, players: object) -> float:
+    """Median of ``bbox[3] - bbox[1]`` over the players of one record; NaN with no player."""
+    if not isinstance(players, list):
+        raise TrackingError(f"frame {frame_idx}: record has no players list")
+    heights: list[float] = []
+    for player in players:
+        bbox = player.get("bbox") if isinstance(player, dict) else None
+        if not isinstance(bbox, list) or len(bbox) != 4 or not all(_is_number(v) for v in bbox):
+            raise TrackingError(f"frame {frame_idx}: player without a bbox of four numbers")
+        height = float(bbox[3]) - float(bbox[1])
+        if not math.isfinite(height):
+            raise TrackingError(f"frame {frame_idx}: player bbox is not finite")
+        heights.append(height)
+    return float(np.median(heights)) if heights else math.nan
+
+
+def _sample(record: object) -> Sample:
+    """One ``frames`` element as a ``Sample``; anything else is an error."""
     if not isinstance(record, dict) or "frame_idx" not in record:
         raise TrackingError(f"tracking record without frame_idx: {record!r:.80}")
     frame_idx = record["frame_idx"]
@@ -64,8 +93,9 @@ def _sample(record: object) -> tuple[int, float | None]:
     if "ball" not in record:
         raise TrackingError(f"frame {frame_idx}: record has no ball field")
     ball = record["ball"]
+    box = _median_box_height(int(frame_idx), record.get("players"))
     if ball is None:
-        return int(frame_idx), None
+        return Sample(int(frame_idx), None, math.nan, box)
     if not isinstance(ball, dict) or not _is_number(ball.get("x")):
         raise TrackingError(
             f"frame {frame_idx}: ball is neither null nor an object with a number x"
@@ -73,22 +103,28 @@ def _sample(record: object) -> tuple[int, float | None]:
     x = float(ball["x"])
     if not math.isfinite(x):
         raise TrackingError(f"frame {frame_idx}: ball x is not finite")
-    return int(frame_idx), x
+    if not _is_number(ball.get("y")):
+        raise TrackingError(f"frame {frame_idx}: ball has no number y")
+    y = float(ball["y"])
+    if not math.isfinite(y):
+        raise TrackingError(f"frame {frame_idx}: ball y is not finite")
+    return Sample(int(frame_idx), x, y, box)
 
 
-def _samples(stream: BinaryIO, stride: int) -> Iterator[tuple[int, float | None]]:
+def _samples(stream: BinaryIO, stride: int) -> Iterator[Sample]:
     """Stream ``frames.item`` as typed samples, checking that ``frame_idx`` advances by stride."""
     previous: int | None = None
     try:
         for record in ijson.items(stream, "frames.item"):
-            frame_idx, x = _sample(record)
+            sample = _sample(record)
+            frame_idx = sample.frame_idx
             if previous is not None and frame_idx != previous + stride:
                 raise TrackingError(
                     f"frame {frame_idx}: expected frame {previous + stride} after frame "
                     f"{previous} (stride {stride}); the file repeats, reverses or skips frames"
                 )
             previous = frame_idx
-            yield frame_idx, x
+            yield sample
     except ijson.JSONError as error:
         raise TrackingError(f"tracking file is not valid JSON: {error}") from error
 
@@ -106,21 +142,22 @@ def read_ball_track(
         raise ValueError(f"context_frames must not be negative: {context_frames}")
     first = frames.start_frame
     last = frames.start_frame + frames.n_frames - 1
-    kept: list[tuple[int, float | None]] = []
+    kept: list[Sample] = []
     end_target: int | None = None
-    for frame_idx, x in _samples(stream, stride):
-        kept.append((frame_idx, x))
-        if x is None:
+    for sample in _samples(stream, stride):
+        frame_idx = sample.frame_idx
+        kept.append(sample)
+        if sample.x is None:
             continue
         if frame_idx <= first:
             # A nearer position at or before the window moves the start up to the last position
             # at or before it minus the context; the part of the track before that is dropped.
             threshold = frame_idx - context_frames
             start = 0
-            for index, (kept_frame, kept_x) in enumerate(kept):
-                if kept_frame > threshold:
+            for index, entry in enumerate(kept):
+                if entry.frame_idx > threshold:
                     break
-                if kept_x is not None:
+                if entry.x is not None:
                     start = index
             del kept[:start]
         if end_target is None and frame_idx >= last:
@@ -128,8 +165,10 @@ def read_ball_track(
         if end_target is not None and frame_idx >= end_target:
             break
     return BallTrack(
-        frame_idx=np.array([i for i, _ in kept], dtype=np.int64),
-        x=np.array([math.nan if x is None else x for _, x in kept], dtype=np.float64),
+        frame_idx=np.array([k.frame_idx for k in kept], dtype=np.int64),
+        x=np.array([math.nan if k.x is None else k.x for k in kept], dtype=np.float64),
+        y=np.array([k.y for k in kept], dtype=np.float64),
+        box_height=np.array([k.box_height for k in kept], dtype=np.float64),
     )
 
 

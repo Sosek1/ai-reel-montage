@@ -9,14 +9,19 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ai_reel_montage.core.camera import CropPath, ball_centre, context_frames, crop_path
+from ai_reel_montage.core.camera import (
+    PathParams,
+    RenderWindows,
+    camera_path,
+    context_frames,
+    scale_geometry,
+)
 from ai_reel_montage.core.framing import centre_crop
 from ai_reel_montage.core.window import FrameRange, parse_window, seek_time, to_frame_range
 from ai_reel_montage.shell.tracking import load_ball_track
 from ai_reel_montage.shell.video import (
     SourceInfo,
     VideoError,
-    crop_filter,
     probe_source,
     render_clip,
 )
@@ -168,66 +173,83 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _raw_frames(source: Path, frames: FrameRange, vf: str, frame_bytes: int) -> list[bytes]:
-    """Decode ``frames`` through the filter text ``vf`` into raw yuv420p frames."""
-    out = subprocess.run(
-        [
-            *["ffmpeg", "-nostdin", "-v", "error", "-ss", seek_time(frames.start_frame, FPS)],
-            *["-i", str(source), "-map", "0:v:0", "-frames:v", str(frames.n_frames)],
-            *["-vf", f"{vf},format=yuv420p", "-threads", "1", "-f", "rawvideo", "-"],
-        ],
-        capture_output=True,
-        check=True,
-    ).stdout
-    assert len(out) == frame_bytes * frames.n_frames
-    return [out[i * frame_bytes : (i + 1) * frame_bytes] for i in range(frames.n_frames)]
+def _scale_windows(tracking_file: Path, frames: FrameRange) -> RenderWindows:
+    params = PathParams(rule="operator")
+    track = load_ball_track(tracking_file, frames, FPS, context_frames(FPS, params))
+    return scale_geometry(camera_path(frames, track, 1920, 1080, FPS, params), 1920, 1080)
 
 
-def _real_path(tracking_file: Path, frames: FrameRange) -> CropPath:
-    track = load_ball_track(tracking_file, frames, FPS, context_frames(FPS))
-    return crop_path(frames, track, 1920, centre_crop(1920, 1080), FPS)
-
-
-def test_moving_crop_pixels_match_numpy_slicing(source_video: Path, tracking_file: Path) -> None:
-    frames = FrameRange(19_300, 50)
-    crop = centre_crop(1920, 1080)
-    path = _real_path(tracking_file, frames)
-    # A still crop would pass the comparison below, so the path must really move.
-    assert len(set(path.x.tolist())) >= 40
-    cropped = _raw_frames(source_video, frames, crop_filter(crop, path), 608 * 1080 * 3 // 2)
-    full = _raw_frames(source_video, frames, "null", 1920 * 1080 * 3 // 2)
-    for k in range(frames.n_frames):
-        got = np.frombuffer(cropped[k], dtype=np.uint8, count=608 * 1080).reshape(1080, 608)
-        picture = np.frombuffer(full[k], dtype=np.uint8, count=1920 * 1080).reshape(1080, 1920)
-        x = int(path.x[k])
-        assert np.array_equal(got, picture[:, x : x + 608]), f"frame {k} at x={x}"
-
-
-def test_constant_path_gives_the_same_bytes_as_the_fixed_crop(
-    source_video: Path, tmp_path: Path
-) -> None:
-    info = probe_source(source_video)
-    frames = to_frame_range(parse_window("604.78-606.78"), info.fps, info.total_frames)
-    crop = centre_crop(info.width, info.height)
-    constant = CropPath(
-        x=np.full(frames.n_frames, crop.x, dtype=np.int64),
-        fallback=np.zeros(frames.n_frames, dtype=np.bool_),
-    )
-    a, b = tmp_path / "fixed.mp4", tmp_path / "constant.mp4"
-    render_clip(source_video, frames, info.fps, crop, a)
-    render_clip(source_video, frames, info.fps, crop, b, constant)
-    assert _sha(a) == _sha(b)
-
-
-def test_two_ball_following_renders_are_byte_identical(
+def test_scale_route_render_is_byte_identical_twice(
     source_video: Path, tracking_file: Path, tmp_path: Path
 ) -> None:
-    frames = FrameRange(19_300, 100)
+    frames = FrameRange(55_750, 500)  # 10 s of window B
     crop = centre_crop(1920, 1080)
-    track = load_ball_track(tracking_file, frames, FPS, context_frames(FPS))
-    path = crop_path(frames, track, 1920, crop, FPS)
-    assert not np.isnan(ball_centre(frames, track)).any()
+    windows = _scale_windows(tracking_file, frames)
+    # A still geometry would pass the comparison, so the width must really move.
+    assert len(set(windows.scaled_w.tolist())) > 20
     a, b = tmp_path / "a.mp4", tmp_path / "b.mp4"
-    render_clip(source_video, frames, FPS, crop, a, path)
-    render_clip(source_video, frames, FPS, crop, b, path)
+    render_clip(source_video, frames, FPS, crop, a, windows)
+    render_clip(source_video, frames, FPS, crop, b, windows)
     assert _sha(a) == _sha(b)
+    v = _video(a)
+    assert (int(v["width"]), int(v["height"]), v["nb_read_frames"]) == (1080, 1920, "500")
+    assert v["sample_aspect_ratio"] == "1:1"
+
+
+BAR_LEFT, BAR_WIDTH = 900, 20
+BAR_CENTRE = BAR_LEFT + BAR_WIDTH / 2  # in source pixel-edge coordinates
+
+
+def _bar_source(path: Path) -> None:
+    """One second of 1920x1080 black with a white vertical bar, lossless, from ffmpeg's lavfi."""
+    bar = f"drawbox=x={BAR_LEFT}:y=0:w={BAR_WIDTH}:h=1080:color=white:t=fill"
+    graph = f"color=c=black:s=1920x1080:r=50:d=1,{bar}"
+    subprocess.run(
+        [
+            *["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", graph],
+            *["-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p", "-threads", "1", str(path)],
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def _bar_centroids(clip: Path) -> list[float]:
+    """Luma centroid (pixel-index coordinates) of the bar in every frame of ``clip``."""
+    raw = subprocess.run(
+        [
+            *["ffmpeg", "-nostdin", "-v", "error", "-i", str(clip)],
+            *["-map", "0:v:0", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
+    frames = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 1920, 1080).astype(np.float64)
+    columns = frames.mean(axis=1)
+    weights = columns - columns.min(axis=1, keepdims=True)
+    index = np.arange(1080)
+    return [float((w * index).sum() / w.sum()) for w in weights]
+
+
+def test_rendered_bar_sits_where_the_geometry_says(tmp_path: Path) -> None:
+    # The one test that looks at pixels: ffmpeg clamps and ignores bad commands while exiting 0,
+    # and some (a misspelt target, a late timestamp) leave stderr empty too.
+    source = tmp_path / "bar.mp4"
+    _bar_source(source)
+    n = 50
+    scaled_w = np.full(n, 3413, dtype=np.int64)
+    scaled_h = np.full(n, 1920, dtype=np.int64)
+    x = np.full(n, 1300, dtype=np.int64)
+    x[10:25] = 1350  # the pan changes at frame 10
+    scaled_w[25:], scaled_h[25:], x[25:] = 3840, 2160, 1500  # the scale changes at frame 25
+    y = (scaled_h - 1920) // 2
+    windows = RenderWindows(scaled_w=scaled_w, scaled_h=scaled_h, x=x, y=y)
+    out = tmp_path / "bar-out.mp4"
+    render_clip(source, FrameRange(0, n), FPS, centre_crop(1920, 1080), out, windows)
+    got = _bar_centroids(out)
+    assert len(got) == n
+    expected = BAR_CENTRE * scaled_w / 1920 - x - 0.5
+    for k in range(n):
+        assert got[k] == pytest.approx(expected[k], abs=0.5), f"frame {k}"
+    # The commanded changes land on their frames, not one later or earlier.
+    assert abs(got[9] - expected[10]) > 40 and abs(got[24] - expected[25]) > 40

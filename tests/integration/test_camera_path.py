@@ -1,9 +1,10 @@
-"""The smoothed camera path on the delivered tracking file, on the two evaluation windows."""
+"""The camera path on the delivered tracking file: evaluation windows and the whole match."""
 
 import hashlib
 import subprocess
 import sys
 import textwrap
+import time
 from fractions import Fraction
 from pathlib import Path
 
@@ -11,23 +12,30 @@ import numpy as np
 import pytest
 
 from ai_reel_montage.core.camera import (
+    BallTrack,
+    CameraPath,
+    FollowCheck,
+    PathParams,
     ball_centre,
+    ball_centre_y,
     camera_centre,
+    camera_path,
     check_follow,
     context_frames,
-    crop_path,
+    scale_geometry,
 )
-from ai_reel_montage.core.framing import centre_crop
 from ai_reel_montage.core.window import FrameRange
 from ai_reel_montage.shell.tracking import load_ball_track
-from tests.metrics import acceleration_samples, peak, reversals_per_minute, rms
+from tests.metrics import acceleration_samples, peak, reversals_per_minute, rms, tremor
 
 pytestmark = pytest.mark.integration
 
 FPS = Fraction(50)
 SOURCE_WIDTH = 1920
+SOURCE_HEIGHT = 1080
 WINDOW_A = FrameRange(18_500, 3_000)  # 06:10-07:10, starts inside a run without a ball
 WINDOW_B = FrameRange(55_750, 3_000)  # 18:35-19:35, fully tracked
+OPERATOR = PathParams(rule="operator")
 # Measured in plan review with a prototype of this rule and the product context:
 # window A 19 / 341 / 2 711, window B 18 / 176 / 1 114. The bounds are tight on purpose: a
 # deliberate change of the cut-off, the offset limit, the weight step or the context length
@@ -48,7 +56,29 @@ MIN_ACCELERATION_SAMPLES_B = 2_900
 
 
 def _crop_width() -> float:
-    return float(centre_crop(SOURCE_WIDTH, 1080).width)
+    return SOURCE_HEIGHT * 9 / 16
+
+
+FIXED = PathParams(rule="fixed")
+
+
+def _path(
+    tracking_file: Path, frames: FrameRange, params: PathParams = FIXED
+) -> tuple[BallTrack, CameraPath]:
+    track = load_ball_track(tracking_file, frames, FPS, context_frames(FPS, params))
+    return track, camera_path(frames, track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS, params)
+
+
+def _check(frames: FrameRange, track: BallTrack, path: CameraPath) -> FollowCheck:
+    windows = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)
+    return check_follow(
+        windows,
+        path,
+        ball_centre(frames, track),
+        ball_centre_y(frames, track),
+        SOURCE_WIDTH,
+        SOURCE_HEIGHT,
+    )
 
 
 @pytest.mark.parametrize(
@@ -59,29 +89,21 @@ def _crop_width() -> float:
 def test_evaluation_windows_meet_the_smoothness_bounds(
     tracking_file: Path, frames: FrameRange, min_samples: int
 ) -> None:
-    centre = centre_crop(SOURCE_WIDTH, 1080)
-    track = load_ball_track(tracking_file, frames, FPS, context_frames(FPS))
-    path = crop_path(frames, track, SOURCE_WIDTH, centre, FPS)
-    widths = np.full(len(track.frame_idx), float(centre.width))
-    centres = camera_centre(frames, track, SOURCE_WIDTH, widths, FPS)
-    acceleration = acceleration_samples(
-        centres, path.fallback, FPS, SOURCE_WIDTH, np.full(len(centres), float(centre.width))
-    )
-    reversals = reversals_per_minute(path.x, FPS)
+    track, path = _path(tracking_file, frames, FIXED)
+    acceleration = acceleration_samples(path.centre, path.fallback, FPS, SOURCE_WIDTH, path.width)
+    reversals = reversals_per_minute(np.round(path.centre), FPS)
     figures = f"{reversals:.1f} / {rms(acceleration):.0f} / {peak(acceleration):.0f}"
     # The bounds below mean nothing unless the measure was applied to most of the window.
     assert len(acceleration) >= min_samples, f"{len(acceleration)} of {frames.n_frames - 2} frames"
     assert reversals <= MAX_REVERSALS_PER_MINUTE, figures
     assert rms(acceleration) <= MAX_RMS_ACCELERATION, figures
     assert peak(acceleration) <= MAX_PEAK_ACCELERATION, figures
-    assert check_follow(path, ball_centre(frames, track), SOURCE_WIDTH, centre.width).passed
+    assert _check(frames, track, path).passed
 
 
 def test_window_a_starts_on_the_fallback(tracking_file: Path) -> None:
-    centre = centre_crop(SOURCE_WIDTH, 1080)
-    track = load_ball_track(tracking_file, WINDOW_A, FPS, context_frames(FPS))
-    path = crop_path(WINDOW_A, track, SOURCE_WIDTH, centre, FPS)
-    result = check_follow(path, ball_centre(WINDOW_A, track), SOURCE_WIDTH, centre.width)
+    track, path = _path(tracking_file, WINDOW_A, FIXED)
+    result = _check(WINDOW_A, track, path)
     assert result.passed
     assert result.fallback == 25
     assert result.tracked == 2_975
@@ -89,10 +111,8 @@ def test_window_a_starts_on_the_fallback(tracking_file: Path) -> None:
 
 
 def test_window_b_is_fully_tracked(tracking_file: Path) -> None:
-    centre = centre_crop(SOURCE_WIDTH, 1080)
-    track = load_ball_track(tracking_file, WINDOW_B, FPS, context_frames(FPS))
-    path = crop_path(WINDOW_B, track, SOURCE_WIDTH, centre, FPS)
-    result = check_follow(path, ball_centre(WINDOW_B, track), SOURCE_WIDTH, centre.width)
+    track, path = _path(tracking_file, WINDOW_B, FIXED)
+    result = _check(WINDOW_B, track, path)
     assert result.passed
     assert result.fallback == 0
     assert result.tracked == 3_000
@@ -112,6 +132,66 @@ def test_window_path_does_not_depend_on_where_the_track_was_cut(
     assert float(np.max(np.abs(a - b))) < CUT_INDEPENDENCE_PX
 
 
+# --- the operator rule on the evaluation windows (S-04) -------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("frames", "tracked"), [(WINDOW_A, 2_975), (WINDOW_B, 3_000)], ids=["window-A", "window-B"]
+)
+def test_operator_rule_keeps_the_ball_inside_in_x_and_y(
+    tracking_file: Path, frames: FrameRange, tracked: int
+) -> None:
+    track, path = _path(tracking_file, frames, OPERATOR)
+    result = _check(frames, track, path)
+    assert (result.tracked, result.inside) == (tracked, tracked)
+
+
+@pytest.mark.parametrize("frames", [WINDOW_A, WINDOW_B], ids=["window-A", "window-B"])
+def test_operator_rule_width_spans_its_range(tracking_file: Path, frames: FrameRange) -> None:
+    _, path = _path(tracking_file, frames, OPERATOR)
+    assert round(float(path.width.min())) == 426
+    assert int(path.width.max()) == 607
+
+
+def _median_width(path: CameraPath, start_s: float, end_s: float) -> float:
+    return float(np.median(path.width[int(start_s * 50) : int(end_s * 50)]))
+
+
+def test_operator_rule_is_wide_in_the_build_up_and_tight_at_the_decisive_moment(
+    tracking_file: Path,
+) -> None:
+    # Measured on this build: A 606 / 465, B 580 / 426; the plan review's prototype gave
+    # 607 / 466 / 578 / 426. This is the assertion the rejected ball-travel rule fails.
+    _, a = _path(tracking_file, WINDOW_A, OPERATOR)
+    _, b = _path(tracking_file, WINDOW_B, OPERATOR)
+    assert _median_width(a, 0, 14) >= 590
+    assert _median_width(a, 16, 34) <= 500
+    assert _median_width(b, 0, 52) >= 550
+    assert _median_width(b, 54, 58) <= 440
+
+
+def test_width_does_not_depend_on_where_the_window_is_cut(tracking_file: Path) -> None:
+    short_frames = FrameRange(WINDOW_A.start_frame + 24 * 50, 500)  # t = 24-34 s of window A
+    _, short = _path(tracking_file, short_frames, OPERATOR)
+    _, whole = _path(tracking_file, WINDOW_A, OPERATOR)
+    shared = whole.width[24 * 50 : 24 * 50 + 500]
+    # The review measured at most 3 px with this constant reference; 1.3x of it.
+    assert float(np.max(np.abs(short.width - shared))) <= 4.0
+
+
+@pytest.mark.parametrize("rule", ["fixed", "operator"])
+@pytest.mark.parametrize("frames", [WINDOW_A, WINDOW_B], ids=["window-A", "window-B"])
+def test_tremor_of_a_motionless_point_is_below_half_a_pixel(
+    tracking_file: Path, frames: FrameRange, rule: str
+) -> None:
+    params = PathParams(rule=rule)  # type: ignore[arg-type]
+    _, path = _path(tracking_file, frames, params)
+    windows = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)
+    measured = tremor(path, windows, SOURCE_WIDTH)
+    assert measured.centre_rms <= 0.5, measured
+    assert measured.edge_rms <= 0.5, measured
+
+
 _CHILD = textwrap.dedent(
     """
     import hashlib
@@ -119,21 +199,24 @@ _CHILD = textwrap.dedent(
     from fractions import Fraction
     from pathlib import Path
 
-    from ai_reel_montage.core.camera import context_frames, crop_path
-    from ai_reel_montage.core.framing import centre_crop
+    from ai_reel_montage.core.camera import PathParams, camera_path, context_frames, scale_geometry
     from ai_reel_montage.core.window import FrameRange
     from ai_reel_montage.shell.tracking import load_ball_track
 
     fps = Fraction(50)
     frames = FrameRange(55750, 3000)
-    track = load_ball_track(Path(sys.argv[1]), frames, fps, context_frames(fps))
-    path = crop_path(frames, track, 1920, centre_crop(1920, 1080), fps)
-    print(hashlib.sha256(path.x.tobytes()).hexdigest())
+    params = PathParams(rule="operator")
+    track = load_ball_track(Path(sys.argv[1]), frames, fps, context_frames(fps, params))
+    windows = scale_geometry(camera_path(frames, track, 1920, 1080, fps, params), 1920, 1080)
+    digest = hashlib.sha256()
+    for a in (windows.scaled_w, windows.scaled_h, windows.x, windows.y):
+        digest.update(a.tobytes())
+    print(digest.hexdigest())
     """
 )
 
 
-def test_path_is_identical_in_a_fresh_process(tracking_file: Path) -> None:
+def test_geometry_is_identical_in_a_fresh_process(tracking_file: Path) -> None:
     digests = []
     for _ in range(2):
         result = subprocess.run(
@@ -146,3 +229,54 @@ def test_path_is_identical_in_a_fresh_process(tracking_file: Path) -> None:
         digests.append(result.stdout.strip())
     assert len(digests[0]) == len(hashlib.sha256().hexdigest())
     assert digests[0] == digests[1]
+
+
+# --- the whole match, minute by minute -------------------------------------------------------
+
+
+def _cut(full: BallTrack, frames: FrameRange, context: int) -> BallTrack:
+    """The track the reader would return for ``frames``, sliced from the whole-match track."""
+    first, last = frames.start_frame, frames.start_frame + frames.n_frames - 1
+    idx = full.frame_idx
+    positioned = np.flatnonzero(~np.isnan(full.x))
+    pos_frames = idx[positioned]
+
+    def at_or_before(frame: int) -> int:
+        k = int(np.searchsorted(pos_frames, frame, side="right")) - 1
+        return int(positioned[k]) if k >= 0 else 0
+
+    def at_or_after(frame: int) -> int:
+        k = int(np.searchsorted(pos_frames, frame, side="left"))
+        return int(positioned[k]) if k < len(positioned) else len(idx) - 1
+
+    before = at_or_before(first)
+    after = at_or_after(last)
+    lo = at_or_before(int(idx[before]) - context)
+    hi = at_or_after(int(idx[after]) + context)
+    keep = slice(lo, hi + 1)
+    return BallTrack(
+        frame_idx=idx[keep], x=full.x[keep], y=full.y[keep], box_height=full.box_height[keep]
+    )
+
+
+def test_operator_rule_keeps_the_ball_inside_over_the_whole_match(
+    tracking_file: Path, match_track: BallTrack
+) -> None:
+    started = time.perf_counter()
+    context = context_frames(FPS, OPERATOR)
+    # The slicing helper stands in for the reader here (one pass instead of ninety-nine); it must
+    # agree with the reader on a window it can be compared against.
+    probe = load_ball_track(tracking_file, WINDOW_B, FPS, context)
+    cut = _cut(match_track, WINDOW_B, context)
+    assert probe.frame_idx.tolist() == cut.frame_idx.tolist()
+    n_windows = 297_469 // 3_000
+    tracked = 0
+    for k in range(n_windows):
+        frames = FrameRange(k * 3_000, 3_000)
+        track = _cut(match_track, frames, context)
+        path = camera_path(frames, track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS, OPERATOR)
+        result = _check(frames, track, path)
+        assert result.passed, f"minute {k}: {result}"
+        tracked += result.tracked
+    assert tracked > 250_000  # the check was applied to most of the match, not vacuously
+    print(f"whole-match operator check: {time.perf_counter() - started:.1f} s")

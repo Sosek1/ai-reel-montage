@@ -6,7 +6,7 @@ import pytest
 
 from ai_reel_montage import cli
 from ai_reel_montage.cli import main
-from ai_reel_montage.core.camera import BallTrack, CropPath
+from ai_reel_montage.core.camera import BallTrack, CameraPath, RenderWindows
 from ai_reel_montage.core.framing import CropBox
 from ai_reel_montage.core.window import FrameRange
 from ai_reel_montage.shell.tracking import TrackingError
@@ -21,7 +21,7 @@ class Shell:
     def __init__(self) -> None:
         self.probed: list[Path] = []
         self.rendered: list[tuple[Path, FrameRange, Fraction, CropBox, Path]] = []
-        self.paths: list[CropPath | None] = []
+        self.paths: list[RenderWindows | None] = []
         self.track_reads: list[tuple[Path, FrameRange, Fraction, int]] = []
         self.track = BallTrack(
             frame_idx=np.arange(30_237, 30_741, 3, dtype=np.int64),
@@ -49,12 +49,12 @@ def shell(monkeypatch: pytest.MonkeyPatch) -> Shell:
         fps: Fraction,
         crop: CropBox,
         output: Path,
-        path: CropPath | None = None,
+        windows: RenderWindows | None = None,
     ) -> None:
         if fake.render_error is not None:
             raise fake.render_error
         fake.rendered.append((source, frames, fps, crop, output))
-        fake.paths.append(path)
+        fake.paths.append(windows)
 
     def load(path: Path, frames: FrameRange, fps: Fraction, context: int) -> BallTrack:
         fake.track_reads.append((path, frames, fps, context))
@@ -189,9 +189,9 @@ def test_without_tracking_the_render_gets_no_path(shell: Shell) -> None:
 
 def test_tracking_path_is_read_for_the_window_frame_range(shell: Shell) -> None:
     assert main(_tracked()) == 0
-    assert shell.track_reads == [(Path("tracks.json"), FrameRange(30239, 500), Fraction(50), 300)]
+    assert shell.track_reads == [(Path("tracks.json"), FrameRange(30239, 500), Fraction(50), 500)]
     (path,) = shell.paths
-    assert path is not None and len(path.x) == 500
+    assert path is not None and len(path) == 500
 
 
 def test_missing_tracking_file_exits_2_and_does_not_probe(
@@ -245,7 +245,8 @@ def test_success_line_reports_check_and_fallback_counts(
     assert main(_tracked()) == 0
     assert capsys.readouterr().out == (
         "wrote out/clip.mp4: 500 frames, 10.00 s, "
-        "ball inside crop in 500/500 tracked frames, 0 frames on fallback\n"
+        "ball inside crop in 500/500 tracked frames, 0 frames on fallback, "
+        "width 608-608 px (median 608)\n"
     )
 
 
@@ -257,7 +258,8 @@ def test_window_without_any_position_reports_zero_tracked_frames(
     )
     assert main(_tracked()) == 0
     assert capsys.readouterr().out.endswith(
-        "ball inside crop in 0/0 tracked frames, 500 frames on fallback\n"
+        "ball inside crop in 0/0 tracked frames, 500 frames on fallback, "
+        "width 608-608 px (median 608)\n"
     )
 
 
@@ -265,33 +267,20 @@ def test_ball_outside_the_crop_exits_1_and_does_not_render(
     shell: Shell, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def broken(
-        frames: FrameRange, track: BallTrack, source_width: int, centre: CropBox, fps: Fraction
-    ) -> CropPath:
-        return CropPath(
-            x=np.zeros(frames.n_frames, dtype=np.int64),
+        frames: FrameRange,
+        track: BallTrack,
+        source_width: int,
+        source_height: int,
+        fps: Fraction,
+    ) -> CameraPath:
+        # The ball is at 1000; a centre at 200 puts the window far to its left.
+        return CameraPath(
+            centre=np.full(frames.n_frames, 200.0),
+            width=np.full(frames.n_frames, 607.5),
             fallback=np.zeros(frames.n_frames, dtype=np.bool_),
         )
 
-    monkeypatch.setattr(cli, "crop_path", broken)  # ball at 1000, crop at 0..608
+    monkeypatch.setattr(cli, "camera_path", broken)
     assert main(_tracked()) == 1
     assert capsys.readouterr().err == "error: ball outside the crop in 500 of 500 tracked frames\n"
-    assert shell.rendered == []
-
-
-def test_cli_refuses_a_path_beyond_the_right_edge(
-    shell: Shell, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # ffmpeg silently clamps an x past the right edge, so only the check before the render
-    # can notice a path that left the picture (carried from the S-02 review, F4).
-    def too_far(
-        frames: FrameRange, track: BallTrack, source_width: int, centre: CropBox, fps: Fraction
-    ) -> CropPath:
-        return CropPath(
-            x=np.full(frames.n_frames, 1400, dtype=np.int64),
-            fallback=np.zeros(frames.n_frames, dtype=np.bool_),
-        )
-
-    monkeypatch.setattr(cli, "crop_path", too_far)
-    assert main(_tracked()) == 1
-    assert "right picture edge" in capsys.readouterr().err
     assert shell.rendered == []

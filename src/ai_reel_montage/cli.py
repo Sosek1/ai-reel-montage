@@ -16,15 +16,20 @@ from fractions import Fraction
 from importlib.metadata import version
 from pathlib import Path
 
+import numpy as np
+
 from ai_reel_montage.core.camera import (
+    OUT_W,
     CameraPathError,
-    CropPath,
+    RenderWindows,
     ball_centre,
+    ball_centre_y,
+    camera_path,
     check_follow,
     context_frames,
-    crop_path,
+    scale_geometry,
 )
-from ai_reel_montage.core.framing import CropBox, FramingError, centre_crop
+from ai_reel_montage.core.framing import FramingError, centre_crop
 from ai_reel_montage.core.window import FrameRange, WindowError, parse_window, to_frame_range
 from ai_reel_montage.shell.tracking import TrackingError, load_ball_track
 from ai_reel_montage.shell.video import VideoError, partial_path, probe_source, render_clip
@@ -93,22 +98,37 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _follow(
-    tracking: Path, frames: FrameRange, fps: Fraction, width: int, crop: CropBox
-) -> tuple[CropPath, str]:
-    """Read the track, build the crop path and its check; raises when the ball leaves the crop."""
+    tracking: Path, frames: FrameRange, fps: Fraction, width: int, height: int
+) -> tuple[RenderWindows, str]:
+    """Read the track, build the camera path, its geometry and the check; raises on a miss.
+
+    Order is fixed: read -> path -> geometry -> check; the render only ever sees a geometry that
+    passed the check, in x and y.
+    """
     track = load_ball_track(tracking, frames, fps, context_frames(fps))
-    path = crop_path(frames, track, width, crop, fps)
-    check = check_follow(path, ball_centre(frames, track), width, crop.width)
+    path = camera_path(frames, track, width, height, fps)
+    windows = scale_geometry(path, width, height)
+    check = check_follow(
+        windows,
+        path,
+        ball_centre(frames, track),
+        ball_centre_y(frames, track),
+        width,
+        height,
+    )
     if not check.passed:
         raise CameraPathError(
             f"ball outside the crop in {check.tracked - check.inside} of "
             f"{check.tracked} tracked frames"
         )
+    # The crop width in source pixels, from the integer window actually rendered.
+    shown = np.round(OUT_W * width / windows.scaled_w)
     summary = (
         f"ball inside crop in {check.inside}/{check.tracked} tracked frames, "
-        f"{check.fallback} frames on fallback"
+        f"{check.fallback} frames on fallback, "
+        f"width {int(shown.min())}-{int(shown.max())} px (median {int(np.median(shown))})"
     )
-    return path, summary
+    return windows, summary
 
 
 def _path_problem(source: Path, output: Path, tracking: Path | None) -> str | None:
@@ -144,11 +164,11 @@ def _run(source: Path, window_text: str, output: Path, tracking: Path | None) ->
         info = probe_source(source)
         frames = to_frame_range(window, info.fps, info.total_frames)
         crop = centre_crop(info.width, info.height)
-        path = None
+        windows = None
         summary = "centre crop"
         if tracking is not None:
-            path, summary = _follow(tracking, frames, info.fps, info.width, crop)
-        render_clip(source, frames, info.fps, crop, output, path=path)
+            windows, summary = _follow(tracking, frames, info.fps, info.width, info.height)
+        render_clip(source, frames, info.fps, crop, output, windows=windows)
     except (WindowError, FramingError) as exc:
         return _fail(str(exc), 2)
     except (VideoError, TrackingError, CameraPathError) as exc:
