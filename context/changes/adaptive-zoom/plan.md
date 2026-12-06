@@ -902,12 +902,12 @@ and unit (`max_offset_share`); the S-03 value 280/608 is preserved as 0.4605.
 
 #### Automated
 
-- [x] 1.1 Unit tests pass: `uv run pytest -m "not integration"`
-- [x] 1.2 Type checking passes: `uv run mypy`
-- [x] 1.3 Linting passes: `uv run ruff check`
-- [x] 1.4 Formatting is clean: `uv run ruff format --check src tests`
-- [x] 1.5 `core/` imports none of `subprocess`, `os`, `pathlib`, `json`, `ijson`, `time`, `random`
-- [x] 1.6 `core/` does not import `shell` or `cli`
+- [x] 1.1 Unit tests pass: `uv run pytest -m "not integration"` — be4faa7
+- [x] 1.2 Type checking passes: `uv run mypy` — be4faa7
+- [x] 1.3 Linting passes: `uv run ruff check` — be4faa7
+- [x] 1.4 Formatting is clean: `uv run ruff format --check src tests` — be4faa7
+- [x] 1.5 `core/` imports none of `subprocess`, `os`, `pathlib`, `json`, `ijson`, `time`, `random` — be4faa7
+- [x] 1.6 `core/` does not import `shell` or `cli` — be4faa7
 
 ### Phase 2: Per-frame width through the camera path and the geometry
 
