@@ -913,13 +913,13 @@ and unit (`max_offset_share`); the S-03 value 280/608 is preserved as 0.4605.
 
 #### Automated
 
-- [x] 2.1 Unit tests pass: `uv run pytest -m "not integration"`
-- [x] 2.2 Type checking passes: `uv run mypy`
-- [x] 2.3 Linting passes: `uv run ruff check`
-- [x] 2.4 Formatting is clean: `uv run ruff format --check src tests`
-- [x] 2.5 `core/` imports none of `subprocess`, `os`, `pathlib`, `json`, `ijson`, `time`, `random`
-- [x] 2.6 `check_follow` is still called on the route to the render
-- [x] 2.7 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
+- [x] 2.1 Unit tests pass: `uv run pytest -m "not integration"` — 9ac32fb
+- [x] 2.2 Type checking passes: `uv run mypy` — 9ac32fb
+- [x] 2.3 Linting passes: `uv run ruff check` — 9ac32fb
+- [x] 2.4 Formatting is clean: `uv run ruff format --check src tests` — 9ac32fb
+- [x] 2.5 `core/` imports none of `subprocess`, `os`, `pathlib`, `json`, `ijson`, `time`, `random` — 9ac32fb
+- [x] 2.6 `check_follow` is still called on the route to the render — 9ac32fb
+- [x] 2.7 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest` — 9ac32fb
 
 ### Phase 3: Shell and CLI — players in the reader, the scale route in the renderer
 
