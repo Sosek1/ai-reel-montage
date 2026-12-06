@@ -925,12 +925,12 @@ and unit (`max_offset_share`); the S-03 value 280/608 is preserved as 0.4605.
 
 #### Automated
 
-- [x] 3.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
-- [x] 3.2 Containment at per-frame widths holds on both windows
-- [x] 3.3 Type checking passes: `uv run mypy`
-- [x] 3.4 Linting passes: `uv run ruff check`
-- [x] 3.5 Formatting is clean: `uv run ruff format --check src tests`
-- [x] 3.6 No whole-file load of the tracking JSON exists
+- [x] 3.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest` — f287a95
+- [x] 3.2 Containment at per-frame widths holds on both windows — f287a95
+- [x] 3.3 Type checking passes: `uv run mypy` — f287a95
+- [x] 3.4 Linting passes: `uv run ruff check` — f287a95
+- [x] 3.5 Formatting is clean: `uv run ruff format --check src tests` — f287a95
+- [x] 3.6 No whole-file load of the tracking JSON exists — f287a95
 - [x] 3.7 The expression route is gone
 - [x] 3.8 The rendered picture matches the commanded geometry on a synthetic source
 
