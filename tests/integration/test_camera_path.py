@@ -47,8 +47,8 @@ MIN_ACCELERATION_SAMPLES_A = 2_600
 MIN_ACCELERATION_SAMPLES_B = 2_900
 
 
-def _crop_width() -> int:
-    return centre_crop(SOURCE_WIDTH, 1080).width
+def _crop_width() -> float:
+    return float(centre_crop(SOURCE_WIDTH, 1080).width)
 
 
 @pytest.mark.parametrize(
@@ -62,8 +62,11 @@ def test_evaluation_windows_meet_the_smoothness_bounds(
     centre = centre_crop(SOURCE_WIDTH, 1080)
     track = load_ball_track(tracking_file, frames, FPS, context_frames(FPS))
     path = crop_path(frames, track, SOURCE_WIDTH, centre, FPS)
-    centres = camera_centre(frames, track, SOURCE_WIDTH, centre.width, FPS)
-    acceleration = acceleration_samples(centres, path.fallback, FPS, SOURCE_WIDTH, centre.width)
+    widths = np.full(len(track.frame_idx), float(centre.width))
+    centres = camera_centre(frames, track, SOURCE_WIDTH, widths, FPS)
+    acceleration = acceleration_samples(
+        centres, path.fallback, FPS, SOURCE_WIDTH, np.full(len(centres), float(centre.width))
+    )
     reversals = reversals_per_minute(path.x, FPS)
     figures = f"{reversals:.1f} / {rms(acceleration):.0f} / {peak(acceleration):.0f}"
     # The bounds below mean nothing unless the measure was applied to most of the window.
@@ -104,8 +107,8 @@ def test_window_path_does_not_depend_on_where_the_track_was_cut(
     product = load_ball_track(tracking_file, frames, FPS, context_frames(FPS))
     long = load_ball_track(tracking_file, frames, FPS, LONG_CONTEXT_S * int(FPS))
     assert len(long.frame_idx) > len(product.frame_idx)
-    a = camera_centre(frames, product, SOURCE_WIDTH, width, FPS)
-    b = camera_centre(frames, long, SOURCE_WIDTH, width, FPS)
+    a = camera_centre(frames, product, SOURCE_WIDTH, np.full(len(product.frame_idx), width), FPS)
+    b = camera_centre(frames, long, SOURCE_WIDTH, np.full(len(long.frame_idx), width), FPS)
     assert float(np.max(np.abs(a - b))) < CUT_INDEPENDENCE_PX
 
 

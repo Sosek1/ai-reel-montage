@@ -1,3 +1,4 @@
+import itertools
 from fractions import Fraction
 
 import numpy as np
@@ -7,24 +8,33 @@ from numpy.typing import ArrayLike, NDArray
 from ai_reel_montage.core.camera import (
     DEFAULT_PARAMS,
     BallTrack,
+    CameraPath,
     CameraPathError,
     CropPath,
     FollowCheck,
     PathParams,
+    RenderWindows,
     ball_centre,
+    ball_centre_y,
     ball_inside,
     camera_centre,
+    camera_path,
     check_follow,
+    check_window_follow,
     context_frames,
     crop_path,
     crop_x_expression,
     even_round_up,
+    scale_geometry,
+    sendcmd_text,
 )
 from ai_reel_montage.core.framing import CropBox, centre_crop
 from ai_reel_montage.core.smoothing import penalty_for_cutoff, smooth
 from ai_reel_montage.core.window import FrameRange
+from ai_reel_montage.core.zoom import ZoomParams, width_series
 
 SOURCE_WIDTH = 1920
+SOURCE_HEIGHT = 1080
 CENTRE = centre_crop(SOURCE_WIDTH, 1080)  # 608 wide at x 656
 FPS = Fraction(50)
 NAN = float("nan")
@@ -57,7 +67,8 @@ def _path(
 def _centre(
     track: BallTrack, frames: FrameRange, params: PathParams = DEFAULT_PARAMS
 ) -> NDArray[np.float64]:
-    return camera_centre(frames, track, SOURCE_WIDTH, CENTRE.width, FPS, params)
+    widths = np.full(len(track.frame_idx), float(CENTRE.width))
+    return camera_centre(frames, track, SOURCE_WIDTH, widths, FPS, params)
 
 
 def _unconstrained(track: BallTrack) -> NDArray[np.float64]:
@@ -244,9 +255,9 @@ def test_track_with_a_non_uniform_sample_step_is_rejected() -> None:
         _path(_track([0, 3, 7], [1000.0, 1010.0, 1020.0]), 0, 8)
 
 
-def test_offset_limit_wider_than_half_the_crop_is_rejected() -> None:
-    with pytest.raises(CameraPathError, match=r"304.*608|608.*304"):
-        _path(_sampled(np.full(10, 1000.0)), 0, 28, params=PathParams(max_offset=304.0))
+def test_offset_share_at_or_above_half_is_rejected() -> None:
+    with pytest.raises(CameraPathError, match=r"0\.5"):
+        _path(_sampled(np.full(10, 1000.0)), 0, 28, params=PathParams(max_offset_share=0.5))
 
 
 def test_inclusion_that_does_not_converge_is_an_error() -> None:
@@ -440,3 +451,353 @@ def test_expression_of_an_empty_path_is_rejected() -> None:
     empty: NDArray[np.int64] = np.array([], dtype=np.int64)
     with pytest.raises(CameraPathError):
         crop_x_expression(empty)
+
+
+# --- the per-frame width (S-04, phase 2) ----------------------------------------------------
+
+W_MAX = SOURCE_HEIGHT * 9 / 16  # 607.5, the widest exactly-9:16 window
+
+
+def _full_track(
+    xs: ArrayLike,
+    ys: ArrayLike | None = None,
+    boxes: ArrayLike | None = None,
+    first: int = 0,
+) -> BallTrack:
+    values = np.asarray(xs, dtype=np.float64)
+    optional: dict[str, NDArray[np.float64]] = {}
+    if ys is not None:
+        optional["y"] = np.asarray(ys, dtype=np.float64)
+    if boxes is not None:
+        optional["box_height"] = np.asarray(boxes, dtype=np.float64)
+    return BallTrack(
+        frame_idx=first + 3 * np.arange(len(values), dtype=np.int64), x=values, **optional
+    )
+
+
+def _camera(
+    track: BallTrack, frames: FrameRange | None = None, params: PathParams = DEFAULT_PARAMS
+) -> CameraPath:
+    return camera_path(frames or _frames_of(track), track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS, params)
+
+
+def _windows(
+    centre: float, width: float, n: int = 1, source_width: int = SOURCE_WIDTH
+) -> RenderWindows:
+    path = CameraPath(
+        centre=np.full(n, centre),
+        width=np.full(n, width),
+        fallback=np.zeros(n, dtype=np.bool_),
+    )
+    return scale_geometry(path, source_width, SOURCE_HEIGHT)
+
+
+def test_ball_track_without_the_new_fields_has_nan_arrays() -> None:
+    track = _track([0, 3, 6], [1.0, 2.0, 3.0])
+    assert track.y.shape == (3,) and np.isnan(track.y).all()
+    assert track.box_height.shape == (3,) and np.isnan(track.box_height).all()
+    assert not track.y.flags.writeable
+
+
+def test_ball_track_rejects_new_fields_of_the_wrong_length() -> None:
+    with pytest.raises(CameraPathError):
+        _full_track([1.0, 2.0, 3.0], ys=[1.0, 2.0])
+
+
+def test_bounds_arrays_pass_through_the_seam() -> None:
+    track = _jump_track()
+    frames = _frames_of(track)
+    width = np.where(np.arange(len(track.frame_idx)) < 30, 608.0, 426.0)
+    params = DEFAULT_PARAMS
+    centres = camera_centre(frames, track, SOURCE_WIDTH, width, FPS, params)
+    at = centres[track.frame_idx - int(track.frame_idx[0])]
+    low, high = width / 2, SOURCE_WIDTH - width / 2
+    allowed = np.maximum(
+        params.max_offset_share * width, np.abs(np.clip(track.x, low, high) - track.x)
+    )
+    assert (np.abs(at - track.x) <= allowed + 1e-9).all()
+    # What makes the test able to fail: the bare smoother lags the ball by more than the tight
+    # half's limit (196 px at 426 px), so the per-sample bound is what holds it back.
+    lag = np.abs(_unconstrained(track)[track.frame_idx] - track.x)
+    assert lag[30:].max() > params.max_offset_share * 426.0
+
+
+def test_width_changes_the_clamp_per_output_frame() -> None:
+    track = _track([0, 3], [10.0, 10.0])
+    widths = np.array([600.0, 400.0])
+    centres = camera_centre(FrameRange(0, 4), track, SOURCE_WIDTH, widths, FPS)
+    assert centres[0] == pytest.approx(300.0)
+    assert centres[3] == pytest.approx(200.0)
+    assert 200.0 < centres[1] < 300.0
+
+
+def test_width_samples_of_the_wrong_length_are_rejected() -> None:
+    track = _track([0, 3], [10.0, 10.0])
+    with pytest.raises(CameraPathError):
+        camera_centre(FrameRange(0, 4), track, SOURCE_WIDTH, np.array([600.0]), FPS)
+
+
+def test_ball_centre_y_is_interpolated_over_samples_with_a_y() -> None:
+    track = _full_track([100.0, 100.0, 100.0], ys=[0.0, np.nan, 600.0])
+    got = ball_centre_y(FrameRange(0, 7), track)
+    assert got[0] == 0.0
+    assert got[3] == pytest.approx(300.0)
+    assert np.isnan(ball_centre_y(FrameRange(0, 3), _track([0, 3], [1.0, 2.0]))).all()
+
+
+def test_the_fixed_rule_reproduces_a_constant_width_path() -> None:
+    track = _sampled(400.0 + 12.0 * np.arange(100))
+    frames = _frames_of(track)
+    path = _camera(track, frames)
+    assert (path.width == W_MAX).all()
+    assert len(path.centre) == len(path.width) == len(path.fallback) == frames.n_frames
+    same = camera_centre(frames, track, SOURCE_WIDTH, np.full(len(track.frame_idx), W_MAX), FPS)
+    assert path.centre.tobytes() == same.tobytes()
+    assert np.abs(path.centre - ball_centre(frames, track)).max() < 0.01
+    assert (
+        path.fallback.tolist()
+        == crop_path(frames, track, SOURCE_WIDTH, CENTRE, FPS).fallback.tolist()
+    )
+
+
+def test_camera_path_carries_the_width_series_to_output_frames() -> None:
+    boxes = np.r_[np.full(60, 68.0), np.full(60, 120.0)]
+    track = _full_track(np.full(120, 960.0), ys=np.full(120, 540.0), boxes=boxes)
+    frames = _frames_of(track)
+    params = PathParams(rule="operator")
+    path = _camera(track, frames, params)
+    zoom = ZoomParams(
+        w_min=params.w_min,
+        ref_height=params.ref_height,
+        signal_cutoff_hz=params.signal_cutoff_hz,
+        rate=params.zoom_rate,
+        max_offset_share=params.max_offset_share,
+    )
+    series = width_series(
+        track.box_height, track.x, track.y, "operator", FPS, 3, SOURCE_HEIGHT, zoom
+    )
+    expected = np.interp(np.arange(frames.n_frames), track.frame_idx, series)
+    assert np.abs(path.width - expected).max() < 1e-9
+    assert path.width[-1] < path.width[0] - 50.0
+    assert path.width.min() >= params.w_min - 1e-9
+
+
+def test_camera_path_without_a_position_is_the_picture_centre_and_all_fallback() -> None:
+    path = _camera(_track([0, 3], [NAN, NAN]), FrameRange(0, 4))
+    assert (path.centre == SOURCE_WIDTH / 2).all()
+    assert path.fallback.all()
+    empty = _camera(_track([], []), FrameRange(0, 4))
+    assert empty.fallback.all() and (empty.width == W_MAX).all()
+
+
+def test_camera_path_arrays_are_read_only_and_equal_in_length() -> None:
+    path = _camera(_jump_track())
+    with pytest.raises(ValueError):
+        path.width[0] = 1.0
+    with pytest.raises(CameraPathError):
+        CameraPath(centre=np.zeros(2), width=np.zeros(3), fallback=np.zeros(2, dtype=np.bool_))
+
+
+# --- the geometry ---------------------------------------------------------------------------
+
+
+def test_geometry_at_the_ceiling_is_the_full_height_window() -> None:
+    windows = _windows(960.0, W_MAX)
+    assert windows.scaled_h.tolist() == [1920]
+    assert windows.scaled_w.tolist() == [3413]
+    assert windows.y.tolist() == [0]
+    assert windows.x.tolist() == [round(960.0 * 3413 / 1920 - 540)]
+
+
+def test_geometry_y_is_the_floor_of_half_the_margin() -> None:
+    # S_h = 1921, 1923, 1925 are ties of (S_h - 1920) / 2; numpy.round would send 1.5 to 2.
+    widths = np.array([1080 * 1080 / s for s in (1921.0, 1922.0, 1923.0, 1924.0, 1925.0)])
+    path = CameraPath(centre=np.full(5, 960.0), width=widths, fallback=np.zeros(5, dtype=np.bool_))
+    windows = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)
+    assert windows.scaled_h.tolist() == [1921, 1922, 1923, 1924, 1925]
+    assert windows.y.tolist() == [0, 1, 1, 2, 2]
+
+
+def test_geometry_window_never_leaves_the_source() -> None:
+    rng = np.random.default_rng(3)
+    n = 500
+    path = CameraPath(
+        centre=rng.uniform(-200.0, SOURCE_WIDTH + 200.0, n),
+        width=rng.uniform(426.0, W_MAX, n),
+        fallback=np.zeros(n, dtype=np.bool_),
+    )
+    w = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)  # construction validates the invariants
+    left = w.x * SOURCE_WIDTH / w.scaled_w
+    right = (w.x + 1080) * SOURCE_WIDTH / w.scaled_w
+    top = w.y * SOURCE_HEIGHT / w.scaled_h
+    bottom = (w.y + 1920) * SOURCE_HEIGHT / w.scaled_h
+    assert (left >= 0).all() and (right <= SOURCE_WIDTH + 1e-9).all()
+    assert (top >= 0).all() and (bottom <= SOURCE_HEIGHT + 1e-9).all()
+
+
+def test_render_windows_reject_invalid_geometry() -> None:
+    def build(sw: int, sh: int, x: int, y: int) -> RenderWindows:
+        one = np.array([1], dtype=np.int64)
+        return RenderWindows(scaled_w=one * sw, scaled_h=one * sh, x=one * x, y=one * y)
+
+    build(3413, 1920, 0, 0)
+    for bad in [(3413, 1919, 0, 0), (3413, 1920, 2334, 0), (3413, 1920, -1, 0), (3413, 1920, 0, 1)]:
+        with pytest.raises(CameraPathError):
+            build(*bad)
+    with pytest.raises(CameraPathError):
+        one = np.array([1], dtype=np.int64)
+        RenderWindows(scaled_w=one, scaled_h=one, x=np.zeros(2, dtype=np.int64), y=one)
+
+
+def test_tight_width_keeps_the_ball_inside_at_the_touchline() -> None:
+    xs = np.r_[np.full(30, 1000.0), np.linspace(1000.0, 1915.0, 12)[1:-1], np.full(60, 1915.0)]
+    ys = np.full(len(xs), 540.0)
+    track = _full_track(xs, ys=ys, boxes=np.full(len(xs), 150.0))  # wants the floor
+    frames = _frames_of(track)
+    params = PathParams(rule="operator")
+    path = _camera(track, frames, params)
+    assert path.width.min() < 430.0
+    windows = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)
+    result = check_window_follow(
+        windows,
+        path,
+        ball_centre(frames, track),
+        ball_centre_y(frames, track),
+        SOURCE_WIDTH,
+        SOURCE_HEIGHT,
+    )
+    assert result.passed and result.tracked == frames.n_frames
+
+
+def test_same_track_gives_identical_geometry_bytes() -> None:
+    track = _full_track(
+        np.linspace(400.0, 1500.0, 200),
+        ys=np.full(200, 500.0),
+        boxes=np.linspace(60.0, 130.0, 200),
+    )
+    params = PathParams(rule="operator-travel")
+    a = scale_geometry(_camera(track, params=params), SOURCE_WIDTH, SOURCE_HEIGHT)
+    b = scale_geometry(_camera(track, params=params), SOURCE_WIDTH, SOURCE_HEIGHT)
+    for name in ("scaled_w", "scaled_h", "x", "y"):
+        assert getattr(a, name).tobytes() == getattr(b, name).tobytes()
+
+
+# --- the check on the rendered window -------------------------------------------------------
+
+
+def _follow(
+    windows: RenderWindows, cx: list[float], cy: list[float], fallback: list[bool] | None = None
+) -> FollowCheck:
+    n = len(cx)
+    path = CameraPath(
+        centre=np.full(n, 960.0),
+        width=np.full(n, W_MAX),
+        fallback=np.array(fallback if fallback is not None else [False] * n, dtype=np.bool_),
+    )
+    return check_window_follow(
+        windows, path, np.array(cx), np.array(cy), SOURCE_WIDTH, SOURCE_HEIGHT
+    )
+
+
+def test_check_judges_the_rendered_window() -> None:
+    # The ideal window of a centre at 1900 and 426 px reaches past the source; the rendered one is
+    # clamped to 1494..1920. A ball at 1500 is outside the ideal one and inside the rendered one;
+    # one at 1493 is outside both.
+    windows = _windows(1900.0, 426.0, n=2)
+    result = _follow(windows, [1500.0, 1493.0], [540.0, 540.0])
+    assert result == FollowCheck(tracked=2, inside=1, fallback=0)
+
+
+def test_check_fails_when_the_ball_leaves_in_y() -> None:
+    # A hand-built tight window (S_h = 2560, y = 320 -> source rows 135..945), ball near the top.
+    sw = round(2560 * SOURCE_WIDTH / SOURCE_HEIGHT)
+    one = np.array([1, 1], dtype=np.int64)
+    windows = RenderWindows(
+        scaled_w=one * sw,
+        scaled_h=one * 2560,
+        x=one * round(960.0 * sw / SOURCE_WIDTH - 540),
+        y=one * 320,
+    )
+    result = _follow(windows, [960.0, 960.0], [50.0, 540.0])
+    assert result == FollowCheck(tracked=2, inside=1, fallback=0)
+    assert not result.passed
+
+
+def test_check_counts_a_nan_ball_y_as_inside_in_y() -> None:
+    windows = _windows(960.0, 426.0, n=1)
+    assert _follow(windows, [960.0], [NAN]).passed
+
+
+def test_check_never_counts_a_fallback_frame_in_the_window_check() -> None:
+    windows = _windows(960.0, W_MAX, n=2)
+    result = _follow(windows, [960.0, 960.0], [540.0, 540.0], fallback=[True, False])
+    assert result == FollowCheck(tracked=1, inside=1, fallback=1)
+
+
+def test_window_check_rejects_arrays_of_different_lengths() -> None:
+    windows = _windows(960.0, W_MAX, n=2)
+    with pytest.raises(CameraPathError):
+        _follow(windows, [960.0], [540.0])
+
+
+# --- the command file -----------------------------------------------------------------------
+
+
+def _stepped(xs: list[int], sw: int = 3413, sh: int = 1920) -> RenderWindows:
+    n = len(xs)
+    one = np.ones(n, dtype=np.int64)
+    return RenderWindows(
+        scaled_w=one * sw,
+        scaled_h=one * sh,
+        x=np.array(xs, dtype=np.int64),
+        y=one * ((sh - 1920) // 2),
+    )
+
+
+def test_sendcmd_text_changes_only_what_changed() -> None:
+    assert sendcmd_text(_stepped([1430] * 5), FPS) == (
+        "0.000000 scale w 3413, scale h 1920, crop x 1430, crop y 0;\n"
+    )
+    text = sendcmd_text(_stepped([1430, 1430, 1434, 1434]), FPS)
+    assert text.splitlines() == [
+        "0.000000 scale w 3413, scale h 1920, crop x 1430, crop y 0;",
+        "0.040000 crop x 1434;",
+    ]
+
+
+def test_sendcmd_lines_are_comma_separated_and_strictly_increasing() -> None:
+    n = 40
+    windows = RenderWindows(
+        scaled_w=3413 + 11 * np.arange(n, dtype=np.int64),
+        scaled_h=1920 + 6 * np.arange(n, dtype=np.int64),
+        x=1000 + 3 * np.arange(n, dtype=np.int64),
+        y=3 * np.arange(n, dtype=np.int64),
+    )
+    lines = sendcmd_text(windows, FPS).splitlines()
+    assert len(lines) == n
+    times = []
+    for line in lines:
+        assert line.endswith(";") and ";" not in line[:-1]
+        stamp, commands = line[:-1].split(" ", 1)
+        times.append(float(stamp))
+        parts = commands.split(", ")
+        targets = [" ".join(part.split(" ")[:2]) for part in parts]
+        assert len(set(targets)) == len(targets)
+    assert all(b > a for a, b in itertools.pairwise(times))
+
+
+@pytest.mark.parametrize("fps", [Fraction(30000, 1001), Fraction(24), Fraction(60)])
+def test_sendcmd_timestamps_never_run_ahead_of_the_frame(fps: Fraction) -> None:
+    n = 300
+    lines = sendcmd_text(_stepped([1000 + k for k in range(n)]), fps).splitlines()
+    assert len(lines) == n
+    for k, line in enumerate(lines):
+        stamp = Fraction(line.split(" ", 1)[0])
+        assert stamp <= Fraction(k) / fps
+        assert Fraction(k) / fps - stamp <= Fraction(1, 10**6)
+
+
+def test_sendcmd_text_of_an_empty_path_is_rejected() -> None:
+    empty = np.array([], dtype=np.int64)
+    with pytest.raises(CameraPathError):
+        sendcmd_text(RenderWindows(scaled_w=empty, scaled_h=empty, x=empty, y=empty), FPS)
