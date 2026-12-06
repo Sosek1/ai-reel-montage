@@ -1,7 +1,7 @@
 ---
 change_id: adaptive-zoom
 title: Adaptive zoom
-status: plan_reviewed
+status: implementing
 created: 2026-12-03
 updated: 2026-12-06
 archived_at: null
