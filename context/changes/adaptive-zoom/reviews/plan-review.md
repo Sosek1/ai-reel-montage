@@ -6,7 +6,8 @@
 - **Date**: 2026-12-06
 - **Verdict**: REVISE
 - **Findings**: 2 critical, 4 warnings, 3 observations
-- **Triage**: not started — every finding is `Decision: PENDING`
+- **Triage**: complete on 2026-12-06 — 9 fixed, 0 skipped, 0 accepted, 0 dismissed (F1, F4, F5: the user chose Fix A)
+- **Verdict after fixes**: SOUND
 
 The chain the plan builds is the one research measured, and it holds up when prototyped from the
 plan's own text on the product's smoother: on both evaluation windows the width is wide through
@@ -99,7 +100,7 @@ Claims of the plan confirmed by measurement in this review (no finding):
   - Tradeoff: A third of arbitrary windows produce no clip; S-05 inherits it.
   - Confidence: LOW — it contradicts `change.md`'s guardrail ("zoom may tighten only while the ball stays inside").
   - Blind spot: How many of the windows a person would actually name are among the 33.
-- **Decision**: PENDING
+- **Decision**: FIXED via Fix A (user's choice) — vertical term in the envelope; Phase 1 tests, Phase 3 whole-match test at the operator rule, whole-match fixed test pinned to `rule="fixed"`
 
 ### F2 — Phase 2 cannot reach its own green: it removes what the untouched shell imports
 
@@ -120,7 +121,7 @@ Claims of the plan confirmed by measurement in this review (no finding):
   in a commit on `main`. S-03's "reader untouched until Phase 3" worked because no shared type
   changed; here they do.
 - **Fix**: Make Phase 2 additive and move the switch to Phase 3. Phase 2 adds `CameraPath`, `camera_path`, `scale_geometry`, `RenderWindows`, `sendcmd_text`, the array seam, the share limit, the new check and `context_frames` (a core rule with a unit test, so it belongs under `/10x-tdd` anyway), with `BallTrack`'s new fields defaulting to all-NaN; the old `CropPath`/`crop_path`/`crop_x_expression`/`even_round_up` and the CLI stay until Phase 3 removes them together with the renderer switch (criterion 3.7 already expects that). Drop the "expected red" note; name the new check so it does not collide with the old `check_follow` until Phase 3, and re-point criterion 2.6 accordingly.
-- **Decision**: PENDING
+- **Decision**: FIXED — Phase 2 is additive, Phase 3 switches the shell and CLI and removes the old route; criterion 2.7 added (full suite green). One departure from the fix as written: `context_frames` stays in Phase 3, because moving it would change the old route's bytes a phase early
 
 ### F3 — Nothing in Phases 1–3 would fail if the zoom tightened at the wrong moment
 
@@ -144,7 +145,7 @@ Claims of the plan confirmed by measurement in this review (no finding):
   - Tradeoff: Bounds fitted to two windows; a deliberate change of signal has to re-measure them.
   - Confidence: HIGH — margins are wide (607 against 466; 578 against 426).
   - Blind spot: The stretch boundaries are research's reading of the footage, not data.
-- **Decision**: PENDING
+- **Decision**: FIXED — `test_operator_rule_is_wide_in_the_build_up_and_tight_at_the_decisive_moment` added to Phase 3; Testing Strategy says what it does and does not prove
 
 ### F4 — Phase 4 asks which rule, but what the user will see differs in tightness and rate, and those have no candidates and no way into Phase 5
 
@@ -175,7 +176,7 @@ Claims of the plan confirmed by measurement in this review (no finding):
   - Tradeoff: The most probable objection costs a full extra plan → render → view loop.
   - Confidence: MEDIUM — depends on the user's eye agreeing with 426 on first viewing.
   - Blind spot: None significant.
-- **Decision**: PENDING
+- **Decision**: FIXED via Fix A (user's choice) — four clips at 486 px, two more pairs, verdict carries rule and floor, Phase 5 applies both; verdict (c) spelled out
 
 ### F5 — The self-calibrated reference makes the zoom depend on where the window is cut
 
@@ -207,7 +208,7 @@ Claims of the plan confirmed by measurement in this review (no finding):
   - Tradeoff: The defect ships if accepted, and S-05 assembles exactly such windows.
   - Confidence: MEDIUM.
   - Blind spot: How often named windows fall in the affected 5–10%.
-- **Decision**: PENDING
+- **Decision**: FIXED via Fix A (user's choice) — `ref_height = 68.0` in `PathParams`, per-clip percentile dropped; unit and real-file tests on independence of the cut
 
 ### F6 — Three silent ffmpeg failures leave stderr empty, and no assertion looks at pixels
 
@@ -232,7 +233,7 @@ Claims of the plan confirmed by measurement in this review (no finding):
   the bar's centre at 605.98 / 505.98 / 539.52 px against 606.0 / 506.0 / 539.5 from the plan's
   mapping), but no test in the plan would notice if it stopped being true.
 - **Fix**: (1) Fix the timestamp rule in the plan: `floor(n·10⁶/fps)` microseconds written with six decimals, with a named unit test at 30000/1001 fps. (2) Add one integration test on a synthetic source generated with ffmpeg's `lavfi` (a vertical bar on black; no `transfer-*/`, about a second): render through `render_clip` with a hand-built `RenderWindows` that pans at one frame and zooms at another, and assert the bar's position per output frame against the plan's mapping. It closes all three modes at once and is the only assertion that looks at what is rendered.
-- **Decision**: PENDING
+- **Decision**: FIXED — floor-microsecond timestamps with a unit test at three frame rates; `test_rendered_bar_sits_where_the_geometry_says` and criterion 3.8
 
 ### F7 — Of F9's three risks, two are closed by measurement and the third by a coarse figure plus the eye
 
@@ -251,7 +252,7 @@ Claims of the plan confirmed by measurement in this review (no finding):
   comparison. And "render time in minutes" is in the Desired End State with no criterion
   anywhere that records a render's seconds.
 - **Fix**: Make 4.3 say where to look — the turf during the width ramps (window A around t=14–18 s and t=34–41 s, window B around t=52–56 s), new clip against the fixed one — and have the Phase 4 render snippet print each render's wall time into the phase notes.
-- **Decision**: PENDING
+- **Decision**: FIXED — 4.3 names where to look; the Phase 4 snippet prints wall times and lives in `follow-ups/phase-4-viewing.md`
 
 ### F8 — The route change answers Open Roadmap Question 7 inside a slice whose `change.md` lists it as out of scope
 
@@ -268,7 +269,7 @@ Claims of the plan confirmed by measurement in this review (no finding):
   run without `--tracking` also keeps the old chain, so two render chains are maintained from
   here on; the plan says so only in Migration Notes.
 - **Fix**: Add a line to `change.md` now (route change in scope by the user's decision of 2026-12-05, Question 7 absorbed) and a step to Phase 5 or to the archive notes: mark roadmap Question 7 resolved by S-04 once 4.3 is confirmed.
-- **Decision**: PENDING
+- **Decision**: FIXED — line added to `change.md`; Phase 5 Change 4 marks roadmap Question 7 resolved
 
 ### F9 — Small inconsistencies an implementer would trip over
 
@@ -288,4 +289,4 @@ Claims of the plan confirmed by measurement in this review (no finding):
   the render snippet printing each check's counts" — not a command, and the snippet lives only
   in phase notes.
 - **Fix**: Correct the example to a valid line (for instance `scale w 3424, scale h 1926, crop x 1437, crop y 3`); state `y = (S_h − 1920) // 2`; use one tremor bound and move its assertion to Phase 3 (it is computed from geometry arrays at the fixed rule); have the Phase 4 snippet exit non-zero when a check fails and keep it in `follow-ups/phase-4-viewing.md`.
-- **Decision**: PENDING
+- **Decision**: FIXED — valid example line, `y = (S_h − 1920) // 2`, one tremor bound (0.5) asserted in Phase 3, snippet exits non-zero
