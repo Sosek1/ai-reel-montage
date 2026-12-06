@@ -938,8 +938,8 @@ and unit (`max_offset_share`); the S-03 value 280/608 is preserved as 0.4605.
 
 #### Automated
 
-- [ ] 4.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
-- [ ] 4.2 All ten candidate renders pass their own `check_follow`
+- [x] 4.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
+- [x] 4.2 All ten candidate renders pass their own `check_follow`
 
 #### Manual
 
