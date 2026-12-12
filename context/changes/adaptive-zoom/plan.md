@@ -943,12 +943,12 @@ and unit (`max_offset_share`); the S-03 value 280/608 is preserved as 0.4605.
 
 #### Manual
 
-- [ ] 4.3 The old shake is gone next to the old-route pairs
-- [ ] 4.4 Verdict on Open Question 1 recorded with reasons
-- [ ] 4.5 Window B goalmouth tightness at 426 px: acceptable or bounded — noted
-- [ ] 4.6 Window A dead time: as accepted in planning or changes the verdict — noted
-- [ ] 4.7 Zoom rate r = 0.1 reads as breathing, not mechanical — noted
-- [ ] 4.8 426 px detail acceptable on tight stretches — noted
+- [x] 4.3 The old shake is gone next to the old-route pairs
+- [x] 4.4 Verdict on Open Question 1 recorded with reasons
+- [x] 4.5 Window B goalmouth tightness at 426 px: acceptable or bounded — noted
+- [x] 4.6 Window A dead time: as accepted in planning or changes the verdict — noted
+- [x] 4.7 Zoom rate r = 0.1 reads as breathing, not mechanical — noted
+- [x] 4.8 426 px detail acceptable on tight stretches — noted
 
 ### Phase 5: The verdict becomes the default, assertions, README
 

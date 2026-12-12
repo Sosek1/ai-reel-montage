@@ -1,4 +1,4 @@
-# Phase 4 viewing — re-rendered pairs on the scale route (verdict: PENDING, user)
+# Phase 4 viewing — re-rendered pairs on the scale route (verdict: operator-travel, 486 px, user 2026-12-12)
 
 Material: `out/s04/` (ten clips) and `out/s04/pairs/` (eight pairs, left | right as named), git-ignored.
 Rendered 2026-12-06 through the product code (`load_ball_track` → `camera_path` → `scale_geometry`
@@ -56,21 +56,27 @@ is the operator rule at the 426 px floor.
 
 | Point | Verdict |
 | --- | --- |
-| 4.1 adaptive shakes more than fixed? | |
-| 4.2 new route steady next to old | |
-| 4.3 turf during width changes | |
-| 4.4 **rule** (a / b / c) | |
-| 4.5 B goalmouth at 426 | |
-| 4.6 A dead time | |
-| 4.7 rate r = 0.1 | |
-| 4.8 **floor** (426 / 486) | |
+| 4.1 adaptive shakes more than fixed? | No. Tremor "much smaller, practically not visible"; the new route worked "in 100%". |
+| 4.2 new route steady next to old | Yes (same remark). |
+| 4.3 turf during width changes | No flicker reported. |
+| 4.4 **rule** (a / b / c) | **(b) operator∨travel** — "the most balanced of the three". Every variant from this iteration was called sufficient. |
+| 4.5 B goalmouth at 426 | Not discussed separately; tighter variants judged to darken colours slightly, so tightness is bounded. |
+| 4.6 A dead time | Not discussed; no objection raised. |
+| 4.7 rate r = 0.1 | Not discussed; no "mechanical" remark. |
+| 4.8 **floor** (426 / 486) | **486** — more zoom slightly darkens colours. |
 
-Chosen rule: ____   Chosen floor: ____ (only for a / b)
+Also noted: a cross played from outside the picture cuts the player off in every variant, so
+the rule does not affect it (pair `A-fixed-vs-operator-travel`).
+
+Chosen rule: **operator-travel**   Chosen floor: **486 px** (confirmed by the user, 2026-12-12)
 
 Consequences, from the plan: a "no" on 4.1-4.3 goes back to the plan as a finding against the
 route, not into a constant. A "mechanical" on 4.7 returns the slice to `/10x-plan` for a second
 rate candidate. Option (c) is legitimate: Phase 5 then ships the route and the mechanism, the
 roadmap says S-04 delivered no zoom, and S-06 is told so.
+
+Extra for the user: `out/s04/pairs/B-raw-vs-final.mp4` — window B uncut-by-camera centre crop (S-01,
+no tracking) on the left, `B-operator-travel-486` on the right.
 
 ## Render snippet (run from the repository root with `uv run python`)
 
