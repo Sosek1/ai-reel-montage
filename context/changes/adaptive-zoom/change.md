@@ -1,7 +1,7 @@
 ---
 change_id: adaptive-zoom
 title: Adaptive zoom
-status: implemented
+status: impl_reviewed
 created: 2026-12-03
 updated: 2026-12-12
 archived_at: null
@@ -37,4 +37,5 @@ archived_at: null
 - **Scope amendment (user, 2026-12-05; recorded by the plan review, F8):** the render route changes to `scale` + fixed `crop` inside this slice, which absorbs Open Roadmap Question 7 (the residual tremor) — the "out of scope" entry above no longer holds for it. Phase 5 of the plan marks the roadmap question resolved once the user has confirmed steadiness by eye.
 - **Plan review (2026-12-06):** `reviews/plan-review.md`, REVISE → SOUND after triage (9 fixed). User decisions taken in triage: a vertical term in the width envelope so the ball stays inside in y (F1); the width floor is judged in Phase 4 next to the rule, 426 against 486 px (F4); the reference height is a constant, `ref_height = 68` px, not a per-clip percentile (F5).
 - **Epilogue (2026-12-12):** all five phases implemented. Default rule **operator-travel**, floor **486 px** (user verdict, phase 4). Open Roadmap Question 7 resolved by the route change (1.00–1.33 → 0.29–0.37 px RMS; confirmed by eye, points 4.1–4.3). Not settled by the user and left open: 4.5 (goalmouth tightness at 426 px — only that tighter variants darken colours, so the floor bounds it), 4.6 (dead time in window A), 4.7 (zoom rate r = 0.1, no "mechanical" remark but not discussed). Phase 5 row 5.10 (user watches the two final default clips) accepted by the user 2026-12-12 ("załóżmy że jest okej"), after they raised a feeling of more shake than the S-04 finals, which the byte-identity of the clips to the phase-4 candidates did not support; the final clips `out/s04-A.mp4` and `out/s04-B.mp4` are byte-identical (sha256) to `out/s04/{A,B}-operator-travel-486.mp4` watched in phase 4.
-- **Next step:** `/10x-impl-review adaptive-zoom` (Fable), then `/10x-archive` (Sonnet), each in its own session.
+- **Implementation review (2026-12-12):** `reviews/impl-review.md`, NEEDS ATTENTION — 0 critical, 6 warnings, 3 observations, triage pending. Core purity, the S-03 seam, determinism, containment in x and y, and the three silent-failure defences all hold; the gaps are in evidence. The two that matter: reverting `PathParams.rule` to `"fixed"` or `w_min` to the rejected 426 px leaves all 262 tests green (measured), so nothing pins the user's verdict; and at the shipped default window B's decisive moment renders at the **widest** width (608 px, against 580 in the build-up), so the roadmap's outcome sentence holds on window A and is inverted on window B. The 5.10 shake impression is not closed by byte identity: the tremor measure covers x only, and the adaptive rules carry a vertical tremor (0.21-0.30 px RMS, 522-623 integer y steps per window) that is exactly zero at the fixed width, plus ~800-900 scale-factor changes per window that no metric sees.
+- **Next step:** triage `reviews/impl-review.md`, then `/10x-archive` (Sonnet), in its own session.
