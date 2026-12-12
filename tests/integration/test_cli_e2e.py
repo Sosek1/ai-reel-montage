@@ -1,6 +1,7 @@
 """The real entry point on the real recording, 2 s windows only."""
 
 import hashlib
+import re
 from pathlib import Path
 
 import pytest
@@ -66,7 +67,9 @@ def test_cli_smoothed_clip_is_byte_identical_on_a_second_run(
     argv += ["--window", "18:40-18:50"]
     first, second = tmp_path / "first.mp4", tmp_path / "second.mp4"
     assert main([*argv, "--output", str(first)]) == 0
-    assert "ball inside crop in 500/500 tracked frames" in capsys.readouterr().out
+    first_out = capsys.readouterr().out
+    assert "ball inside crop in 500/500 tracked frames" in first_out
+    assert re.search(r"width \d+-\d+ px \(median \d+\)", first_out), first_out
     assert main([*argv, "--output", str(second)]) == 0
     assert "ball inside crop in 500/500 tracked frames" in capsys.readouterr().out
     assert _sha(first) == _sha(second)

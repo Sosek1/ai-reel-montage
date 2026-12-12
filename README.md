@@ -31,12 +31,25 @@ Add the tracking file and the crop follows the ball instead of sitting in the ce
     uv run ai-reel-montage --input match.mp4 --tracking full_match_tracks.json \
       --window 6:20-6:30 --output out/clip.mp4
 
-The crop is 608x1080 and moves sideways only. It follows a smoothed path: the ball's position is
-passed through a low-pass filter (half gain at 0.25 Hz), so the frame moves like deliberate camera
-work instead of chasing every sample. The ball may sit up to 280 px from the centre of the 608 px
-crop, so the crop has margin on both sides of it; a rule keeps the ball inside that limit even on
-a fast pass, and the crop never leaves the picture. Without `--tracking` the crop stays fixed in
-the centre of the picture and the success line ends with `centre crop`.
+The crop is always 9:16 and its width changes over the clip. It follows a smoothed path: the
+ball's position is passed through a low-pass filter (half gain at 0.25 Hz), so the frame moves like
+deliberate camera work instead of chasing every sample. The ball may sit up to 46% of the crop
+width from its centre, and a rule keeps it inside that limit even on a fast pass; the crop never
+leaves the picture.
+
+The zoom follows the source camera operator's own framing. The width runs between 486 px (a
+2.22x upscale) and 607 px, the widest 9:16 window of the 1080 px picture: it tightens where the
+operator's camera is zoomed in on the players (their boxes in the tracking file grow) and widens
+again as the play opens up, never faster than 10% a second and never narrower than the ball's
+travel over the next second or two needs. It also widens whenever the ball is high or low in the
+picture, so the ball stays in frame in x and in y. The width is read against a reference box height
+(68 px) that belongs to this recording's camera position, so a window cut anywhere gets the same
+width at the same frame; a recording from another camera position needs its own value. The clip
+is rendered by scaling the picture and cutting a fixed 1080x1920 window out of it, which keeps a
+motionless point of the picture steady to under half an output pixel at any width.
+
+Without `--tracking` the crop stays fixed in the centre of the picture and the success line ends
+with `centre crop`.
 
 False detections in the tracking file are followed, not filtered: if the file puts the ball in
 the wrong place for a few seconds, the camera goes there too. The smoothed path softens such a
@@ -51,7 +64,7 @@ is always produced; where the file has no position the crop is decided by three 
   the nearest known position is held;
 - when the track holds no position at all, the crop stays in the centre.
 
-The success line reports `ball inside crop in A/B tracked frames, C frames on fallback`. `B` counts
+The success line reports `ball inside crop in A/B tracked frames, C frames on fallback, width L-H px (median M)`. `B` counts
 the frames for which the file gives a position (at the frame or on both sides of it) and `A` how
 many of them have the ball inside the crop; `C` counts the frames framed by the rules above, which
 are not checked against any ball. If `A` is less than `B` nothing is written and the exit status

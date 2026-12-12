@@ -201,8 +201,8 @@ class PathParams:
     max_offset_share: float = 0.4605  # of the crop width; 280 / 608 of S-03
     weight_step: float = 1.3
     max_repeats: int = 200
-    rule: Rule = "fixed"
-    w_min: float = 426.0
+    rule: Rule = "operator-travel"  # user verdict, phase 4 (2026-12-12)
+    w_min: float = 486.0  # 2.22x upscale; the 426 px candidate was watched and not chosen
     ref_height: float = 68.0
     signal_cutoff_hz: float = 0.15
     zoom_rate: float = 0.1

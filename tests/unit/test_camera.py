@@ -509,7 +509,7 @@ def test_tight_width_keeps_the_ball_inside_at_the_touchline() -> None:
     ys = np.full(len(xs), 540.0)
     track = _full_track(xs, ys=ys, boxes=np.full(len(xs), 150.0))  # wants the floor
     frames = _frames_of(track)
-    params = PathParams(rule="operator")
+    params = PathParams(rule="operator", w_min=426.0)  # the tightest floor ever offered
     path = _camera(track, frames, params)
     assert path.width.min() < 430.0
     windows = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)

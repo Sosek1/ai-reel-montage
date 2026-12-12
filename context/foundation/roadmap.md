@@ -1,9 +1,9 @@
 ---
 project: "AI Reel Montage"
-version: 3
+version: 4
 status: draft
 created: 2026-11-21
-updated: 2026-12-05
+updated: 2026-12-12
 prd_version: 1
 main_goal: speed
 top_blocker: decisions
@@ -121,6 +121,7 @@ None. Every technical element is introduced inside the first slice that needs it
 - **Unknowns:**
   - What signal tells "the play is building" from "the decisive moment" using only ball and player positions already in the tracking data? — Owner: user. Block: no. (Player positions may inform the zoom per FR-001; picking players by identity is not needed and is out of scope — Open Roadmap Question 2.)
 - **Risk:** The second half of the core rule and the part that separates this from a mechanical crop-follow. Sequenced after the path so zoom changes are judged on an already-stable camera; it moves the same pure computation, so it stays in the same area of the code and is not parallel with S-03.
+- **Delivered (2026-12-12, pending archive):** operator∨travel zoom rule, 486 px floor, chosen by the user by watching re-rendered pairs; the ball stays inside in x and y over the whole match; the render route was replaced inside this slice (Open Roadmap Question 7).
 - **Status:** in-progress
 
 ### S-05: Multi-window reel
@@ -190,7 +191,7 @@ describes a separately tracked clip. In `full_match_tracks.json` the window's fi
 4. **How does the camera-path rule survive a 100x scale increase?** — Owner: user. Block: none; constrains the shape of the rule, not v1.
 5. ~~**Which 3–5 timestamp windows form the evaluation set?**~~ — **Resolved 2026-11-25:** 06:10–07:10 and 18:35–19:35, see `## Evaluation set`. No longer blocks S-03, S-05 or S-06.
 6. **Should the engine reject implausible ball jumps (false detections, tracker identity switches)?** — Owner: user. Block: none for v1; accepted as-is in S-03 (user decision 2026-12-02). In window 06:10–07:10 the track follows a false detection 780–1 120 px from the ball for 4.3 s and the camera swings with it (`context/changes/smooth-camera-path/research.md`, finding 2). Nothing has been measured about detecting such jumps; it would need its own research before S-06's verdict is read as a verdict on the camera.
-7. **Where does the residual tremor in the smoothed path come from, and is the 2 px even-pixel stepping the cause?** — Owner: user, with `/10x-research` if it becomes a slice. Block: none for S-04; it is on S-06's list before the watchability verdict is read as a verdict on the camera. On both evaluation clips the user passed manual point 4.9 only partly: the jitter is gone, but a small tremor remains — "a good phone held by hand, not a gimbal" (`context/changes/smooth-camera-path/follow-ups/phase-4-viewing.md`). The path is not reversing (19 and 18 direction changes per minute against the raw rule's 79 and 64), so it is not the smoother chasing samples. First suspect is the even-pixel rounding of the crop x, which on a 608 → 1080 upscale lands as about 3.6 screen px per step and is most visible on the slow pans where the user saw it; that rounding belongs to the render route, not to the camera rule, and S-03 deliberately left it alone. Second suspect is the cut-off itself. Nothing has been measured either way (`context/changes/smooth-camera-path/reviews/impl-review.md`, F5).
+7. ~~**Where does the residual tremor in the smoothed path come from, and is the 2 px even-pixel stepping the cause?**~~ — **Resolved 2026-12-12 by S-04 (`adaptive-zoom`).** Cause: the `crop` route's even-integer geometry, magnified by 1080/w on the upscale (measured 1.00–1.33 px RMS of a motionless point, worst jump 3.5–6.9 px, growing as 1/w). Fix: the render moved to `sendcmd` + `scale` + a fixed 1080x1920 `crop` (0.29–0.37 px RMS, independent of width, bounded by a test at ≤ 0.5 px). The user confirmed by eye on 2026-12-12 that the tremor is practically not visible and the turf does not flicker (`context/changes/adaptive-zoom/follow-ups/phase-4-viewing.md`, points 4.1–4.3). Removed from S-06's list; the original text is kept in `context/archive/2026-11-25-smooth-camera-path/`.
 
 ## Parked
 

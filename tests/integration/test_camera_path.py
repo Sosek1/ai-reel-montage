@@ -26,7 +26,14 @@ from ai_reel_montage.core.camera import (
 )
 from ai_reel_montage.core.window import FrameRange
 from ai_reel_montage.shell.tracking import load_ball_track
-from tests.metrics import acceleration_samples, peak, reversals_per_minute, rms, tremor
+from tests.metrics import (
+    acceleration_samples,
+    pan_speed_samples,
+    peak,
+    reversals_per_minute,
+    rms,
+    tremor,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -35,7 +42,9 @@ SOURCE_WIDTH = 1920
 SOURCE_HEIGHT = 1080
 WINDOW_A = FrameRange(18_500, 3_000)  # 06:10-07:10, starts inside a run without a ball
 WINDOW_B = FrameRange(55_750, 3_000)  # 18:35-19:35, fully tracked
-OPERATOR = PathParams(rule="operator")
+# The phase-3 figures below were measured at the 426 px floor with the operator rule; the product
+# default is now operator-travel at 486 px (user verdict, phase 4), so these pass both explicitly.
+OPERATOR = PathParams(rule="operator", w_min=426.0)
 # Measured in plan review with a prototype of this rule and the product context:
 # window A 19 / 341 / 2 711, window B 18 / 176 / 1 114. The bounds are tight on purpose: a
 # deliberate change of the cut-off, the offset limit, the weight step or the context length
@@ -184,12 +193,60 @@ def test_width_does_not_depend_on_where_the_window_is_cut(tracking_file: Path) -
 def test_tremor_of_a_motionless_point_is_below_half_a_pixel(
     tracking_file: Path, frames: FrameRange, rule: str
 ) -> None:
-    params = PathParams(rule=rule)  # type: ignore[arg-type]
+    params = PathParams(rule=rule, w_min=426.0)  # type: ignore[arg-type]
     _, path = _path(tracking_file, frames, params)
     windows = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)
     measured = tremor(path, windows, SOURCE_WIDTH)
     assert measured.centre_rms <= 0.5, measured
     assert measured.edge_rms <= 0.5, measured
+
+
+@pytest.mark.parametrize("frames", [WINDOW_A, WINDOW_B], ids=["window-A", "window-B"])
+def test_tremor_still_holds_at_the_default_rule_and_floor(
+    tracking_file: Path, frames: FrameRange
+) -> None:
+    _, path = _path(tracking_file, frames, PathParams())
+    windows = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)
+    measured = tremor(path, windows, SOURCE_WIDTH)
+    assert measured.centre_rms <= 0.5, measured
+    assert measured.edge_rms <= 0.5, measured
+
+
+# --- the default rule on the evaluation windows (verdict of phase 4) --------------------------
+# Measured in phase 5 with PathParams() (operator-travel, 486 px floor) and the product context,
+# as pan reversals/min, zoom reversals/min, RMS and peak acceleration in px/s^2, peak pan in
+# crop-widths/s, frames measured:
+#   window A  19 / 6 / 337 / 2 711 / 1.74 / 2 705      window B  18 / 4 / 176 / 1 114 / 1.23 / 2 936
+# Each bound is about 1.3x its figure. A deliberate change of the rule, the floor, the cut-offs or
+# the rate re-measures them and moves them in the same commit.
+_MOTION_BOUNDS = {
+    "window-A": (25.0, 8.0, 440.0, 3_520.0, 2.26, 2_600),
+    "window-B": (24.0, 6.0, 230.0, 1_450.0, 1.60, 2_850),
+}
+
+
+@pytest.mark.parametrize("frames", [WINDOW_A, WINDOW_B], ids=["window-A", "window-B"])
+def test_evaluation_windows_meet_the_motion_bounds(tracking_file: Path, frames: FrameRange) -> None:
+    pan_max, zoom_max, rms_max, peak_acc_max, peak_pan_max, min_samples = _MOTION_BOUNDS[
+        "window-A" if frames is WINDOW_A else "window-B"
+    ]
+    track, path = _path(tracking_file, frames, PathParams())
+    acceleration = acceleration_samples(path.centre, path.fallback, FPS, SOURCE_WIDTH, path.width)
+    pan = reversals_per_minute(np.round(path.centre), FPS)
+    zoom = reversals_per_minute(np.round(path.width), FPS)
+    pan_speed = peak(pan_speed_samples(path.centre, path.fallback, FPS, path.width))
+    figures = (
+        f"{pan:.1f} / {zoom:.1f} / {rms(acceleration):.0f} / {peak(acceleration):.0f} / "
+        f"{pan_speed:.2f}"
+    )
+    assert len(acceleration) >= min_samples, f"{len(acceleration)} of {frames.n_frames - 2} frames"
+    assert pan <= pan_max, figures
+    assert zoom <= zoom_max, figures
+    assert rms(acceleration) <= rms_max, figures
+    assert peak(acceleration) <= peak_acc_max, figures
+    assert pan_speed <= peak_pan_max, figures
+    assert float(path.width.min()) >= PathParams().w_min - 1e-9
+    assert _check(frames, track, path).passed
 
 
 _CHILD = textwrap.dedent(
@@ -205,7 +262,7 @@ _CHILD = textwrap.dedent(
 
     fps = Fraction(50)
     frames = FrameRange(55750, 3000)
-    params = PathParams(rule="operator")
+    params = PathParams(rule="operator", w_min=426.0)
     track = load_ball_track(Path(sys.argv[1]), frames, fps, context_frames(fps, params))
     windows = scale_geometry(camera_path(frames, track, 1920, 1080, fps, params), 1920, 1080)
     digest = hashlib.sha256()

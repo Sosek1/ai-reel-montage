@@ -55,6 +55,22 @@ def acceleration_samples(
     return np.asarray(second[valid], dtype=np.float64)
 
 
+def pan_speed_samples(
+    centre: NDArray[np.float64],
+    fallback: NDArray[np.bool_],
+    fps: Fraction,
+    width: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Pan speed in crop-widths per second (the unit that matters when the width varies).
+
+    First difference of the unrounded centre times fps, divided by the crop width of the frame it
+    arrives at; frames next to a fallback frame are left out, as in ``acceleration_samples``.
+    """
+    speed = np.diff(centre) * float(fps) / width[1:]
+    usable = ~fallback
+    return np.asarray(speed[usable[:-1] & usable[1:]], dtype=np.float64)
+
+
 def rms(values: NDArray[np.float64]) -> float:
     return float(np.sqrt(np.mean(values**2)))
 
