@@ -28,15 +28,33 @@ def test_acceleration_uses_the_per_frame_width_for_its_interior_mask() -> None:
     assert got.tolist() == [10.0 * 2500.0, 20.0 * 2500.0]
 
 
-def test_tremor_of_a_still_camera_is_zero_jump() -> None:
+def test_tremor_of_a_still_camera_is_zero_in_both_axes() -> None:
     n = 100
     path = CameraPath(
         centre=np.full(n, 960.0), width=np.full(n, 607.5), fallback=np.zeros(n, dtype=np.bool_)
     )
     windows = scale_geometry(path, 1920, 1080)
-    result = tremor(path, windows, 1920)
+    result = tremor(path, windows, 1920, 1080)
     assert isinstance(result, Tremor)
-    assert result.centre_jump == 0.0 and result.edge_jump == 0.0
+    assert result.x_centre_jump == 0.0 and result.x_edge_jump == 0.0
+    assert result.y_centre_jump == 0.0 and result.y_edge_jump == 0.0
+
+
+def test_a_width_that_never_moves_cannot_wobble_vertically() -> None:
+    """The vertical half of the measure exists because of the zoom. At a constant width the
+    scaled height and the crop's y are rounded once and never again, so a motionless point
+    cannot *move* vertically however far the crop pans — the vertical RMS that remains is that
+    single placement offset, which is why the jump, not the RMS, is the motion figure.
+    """
+    k = np.arange(400)
+    still = CameraPath(
+        centre=960.0 + 300.0 * np.sin(k / 60.0),
+        width=np.full(len(k), 520.0),
+        fallback=np.zeros(len(k), dtype=np.bool_),
+    )
+    result = tremor(still, scale_geometry(still, 1920, 1080), 1920, 1080)
+    assert result.y_centre_jump == 0.0 and result.y_edge_jump == 0.0
+    assert result.x_centre_rms > 0.0  # the pan still rounds horizontally, frame by frame
 
 
 def test_tremor_of_a_moving_zooming_path_is_bounded_by_the_integer_rounding() -> None:
@@ -47,7 +65,10 @@ def test_tremor_of_a_moving_zooming_path_is_bounded_by_the_integer_rounding() ->
         fallback=np.zeros(len(k), dtype=np.bool_),
     )
     windows = scale_geometry(path, 1920, 1080)
-    result = tremor(path, windows, 1920)
-    assert 0.0 < result.centre_rms < 1.0
-    assert 0.0 < result.edge_rms < 1.0
-    assert result.edge_jump < 3.0
+    result = tremor(path, windows, 1920, 1080)
+    assert 0.0 < result.x_centre_rms < 1.0
+    assert 0.0 < result.x_edge_rms < 1.0
+    assert 0.0 < result.y_centre_rms < 1.0  # a moving width rounds the vertical geometry too
+    assert 0.0 < result.y_edge_rms < 1.5  # this synthetic path zooms far harder than the rule
+    assert result.x_edge_jump < 3.0
+    assert result.y_edge_jump < 3.0

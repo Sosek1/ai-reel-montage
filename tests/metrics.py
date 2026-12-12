@@ -17,7 +17,7 @@ from fractions import Fraction
 import numpy as np
 from numpy.typing import NDArray
 
-from ai_reel_montage.core.camera import OUT_W, CameraPath, RenderWindows
+from ai_reel_montage.core.camera import OUT_H, OUT_W, CameraPath, RenderWindows
 
 
 def reversals_per_minute(values: NDArray[np.int64] | NDArray[np.float64], fps: Fraction) -> float:
@@ -81,29 +81,59 @@ def peak(values: NDArray[np.float64]) -> float:
 
 @dataclass(frozen=True)
 class Tremor:
-    """Output-pixel error of a motionless point: RMS and worst frame-to-frame jump."""
+    """Output-pixel error of a motionless point: RMS and worst frame-to-frame jump, per axis.
 
-    centre_rms: float
-    centre_jump: float
-    edge_rms: float
-    edge_jump: float
+    The axis is part of every name on purpose. Until S-04's implementation review this measure
+    was horizontal only, which was invisible at the call sites and hid the fact that a width
+    that varies in time rounds the *vertical* geometry too: ``scaled_h`` and the crop's ``y``
+    step as the scale changes, and at a constant width they never move at all.
+
+    The RMS includes any *static* offset between the rendered window and the ideal one, which is
+    a placement error rather than motion and is invisible to the eye: at a constant width the
+    vertical RMS is entirely that (one rounding of ``scaled_h``, never repeated), while on the
+    evaluation windows at the default rule the offset is 0.09-0.18 px in y and about 0 in x, so
+    the two readings nearly coincide. The jump is free of it by construction and is the figure to
+    look at when the question is whether the picture moves.
+    """
+
+    x_centre_rms: float
+    x_centre_jump: float
+    x_edge_rms: float
+    x_edge_jump: float
+    y_centre_rms: float
+    y_centre_jump: float
+    y_edge_rms: float
+    y_edge_jump: float
 
 
-def tremor(path: CameraPath, windows: RenderWindows, source_width: int) -> Tremor:
+def _figures(error: NDArray[np.float64]) -> tuple[float, float]:
+    jump = np.abs(np.diff(error))
+    return rms(np.asarray(error, dtype=np.float64)), float(jump.max()) if len(jump) else 0.0
+
+
+def tremor(
+    path: CameraPath, windows: RenderWindows, source_width: int, source_height: int = 1080
+) -> Tremor:
     """The residual tremor of the integer geometry against the unrounded path (F1's measure).
 
-    A point held at a fixed place of the *ideal* crop (its centre, and its right edge) should
-    stay put in the output. Its actual output x is ``source_x * S_w / source_width - x``; its ideal
-    output x is ``(source_x - (centre - w/2)) * 1080 / w``. The difference is pure rounding.
+    A point held at a fixed place of the *ideal* crop should stay put in the output. Horizontally
+    that place is the crop's centre and its right edge; vertically, the 9:16 band's centre and its
+    bottom edge. Its actual output x is ``source_x * S_w / source_width - x`` and its ideal output
+    x is ``(source_x - (centre - w/2)) * 1080 / w``; the vertical pair is the same arithmetic with
+    ``S_h``, the crop's ``y``, the band height ``w * 16/9`` and ``1920``. The difference is pure
+    rounding — which is why it is zero in both axes for a path whose centre and width never move,
+    and why only the vertical half of it is new in S-04.
     """
-    low = path.centre - path.width / 2
+    low_x = path.centre - path.width / 2
+    band = path.width * 16 / 9
+    low_y = source_height / 2 - band / 2
     figures: list[tuple[float, float]] = []
     for fraction in (0.5, 1.0):
-        source = low + fraction * path.width
+        source = low_x + fraction * path.width
         actual = source * windows.scaled_w / source_width - windows.x
-        ideal = (source - low) * OUT_W / path.width
-        error = actual - ideal
-        jump = np.abs(np.diff(error))
-        worst = float(jump.max()) if len(jump) else 0.0
-        figures.append((rms(np.asarray(error, dtype=np.float64)), worst))
-    return Tremor(figures[0][0], figures[0][1], figures[1][0], figures[1][1])
+        figures.append(_figures(actual - (source - low_x) * OUT_W / path.width))
+    for fraction in (0.5, 1.0):
+        source = low_y + fraction * band
+        actual = source * windows.scaled_h / source_height - windows.y
+        figures.append(_figures(actual - (source - low_y) * OUT_H / band))
+    return Tremor(*(value for pair in figures for value in pair))

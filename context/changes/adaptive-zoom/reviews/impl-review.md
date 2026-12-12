@@ -218,7 +218,7 @@ roadmap claims is not what the shipped default produces on one of the two evalua
   - Confidence: HIGH — measured above; the fixed-rule zeros make the contrast unambiguous.
   - Blind spot: Whether vertical tremor or scaler aliasing is what the user actually saw is still
     untested; only a viewing designed for it (F6) would tell.
-- **Decision**: **HELD — awaiting the user's decision** between extending the measure to the vertical axis and offering a forced constant width for difficult recordings. No change made; nothing in this review's other fixes touches the tremor measure's axes.
+- **Decision**: FIXED by measurement, not by tuning (2026-12-12, user). `tremor()` now covers the vertical axis by the same method, and both axes are asserted on both windows at the default rule. Measured: y 0.21-0.32 px RMS, jumps to 0.99 px, against **0.000 in y at a fixed width** — the vertical tremor is entirely the zoom's. Per axis the ≤ 0.5 px claim survives; the corner total is 0.37 px (A) / 0.44 px (B) against 0.28 px fixed, so the plan's "independent of width" does not hold in the corner and the headroom behind the claim is 0.06 px, not 0.22 px — stated plainly in the roadmap, the README and `change.md` rather than absorbed by a looser bound. Bounds: 0.5 px RMS per axis and at the corner (the plan's own claim, kept instead of 1.3x the measurement), 1.6 px horizontal and 1.3 px vertical jumps. **Not optimised**: no rule change, no tuning. The residue is roadmap Open Question 8, the successor to Question 7. A forced-constant-width CLI option was declined as a deliberate decision (zoom flags are out of scope; it would hand the user a diagnosis about an unmeasured problem). Found while measuring, and worth knowing: the RMS also contains a static placement offset (0.09-0.18 px in y, ~0 in x) that no eye can see, so the jump is the motion figure — documented in `Tremor` itself.
 
 ### F4 — The worst-jump figures are computed and never asserted on real material
 
@@ -285,7 +285,7 @@ roadmap claims is not what the shipped default produces on one of the two evalua
   - Confidence: HIGH — the pair geometry is recorded in the viewing file; the asymmetry is factual.
   - Blind spot: The user's viewing conditions in each session are unknown; the half-width
     explanation is the most likely one, not an established one.
-- **Decision**: PENDING — depends on F3's direction; raise with the user together with it.
+- **Decision**: OPEN, and now the only thing F3 did not settle. The vertical measurement shows the adaptive route really does carry motion the fixed route does not (0.000 → 0.32 px RMS in y), which makes the 5.10 impression plausible rather than explained — but 0.44 px at the corner is still under the bound, and scaler aliasing, the other candidate, remains unmeasured. The asymmetry in how the two viewings were conducted (half-width `hstack` pairs in phase 4, a single full-frame clip at 5.10) is unaddressed, and there is still no phase-5 viewing note. Recommended next step unchanged: write the note, and fold the one targeted full-frame re-watch into S-06's viewing rather than reopening S-04 for it.
 
 ### F7 — Verdict points 4.5, 4.6 and 4.7 were never discussed, and 4.7 was a gate
 

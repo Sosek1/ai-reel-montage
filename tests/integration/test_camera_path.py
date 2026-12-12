@@ -1,6 +1,7 @@
 """The camera path on the delivered tracking file: evaluation windows and the whole match."""
 
 import hashlib
+import math
 import subprocess
 import sys
 import textwrap
@@ -193,20 +194,37 @@ def test_width_does_not_depend_on_where_the_window_is_cut(tracking_file: Path) -
     assert float(np.max(np.abs(short.width - shared))) <= 4.0
 
 
-# The RMS is the plan's bound (<= 0.5 px, measured 0.27-0.30 against the old route's 1.00). The
-# worst single jump is asserted too: a jump is what the eye reads as a flick, and an RMS that
-# stays low while one frame triples its step would pass unnoticed. Measured on this build, every
-# rule and both windows: 0.96-0.99 px at the centre, 1.19-1.21 px at the crop edge (old route:
-# 3.5-6.9). Bounds are about 1.3x of that. Only the horizontal axis is covered here.
+# Tremor is measured in both axes (the horizontal half is the plan's; the vertical half was added
+# by the implementation review, which found that a width varying in time rounds `scaled_h` and the
+# crop's `y` too — motion that is exactly zero at a constant width). Measured on this build, all
+# rules, both windows, as RMS / worst frame-to-frame jump in output pixels:
+#   horizontal  centre 0.27-0.29 / 0.96-0.99     crop edge 0.28-0.30 / 0.99-1.21
+#   vertical    centre 0.21-0.31 / 0.00-0.50     band edge 0.24-0.33 / 0.00-0.99
+#   fixed rule  vertical is 0.000 in every figure; horizontal is unchanged at 0.28 / 0.99
+# The per-axis RMS bound stays the plan's 0.5 px. The corner bound is the honest total — the
+# displacement of a point at the crop's corner is sqrt(x^2 + y^2), measured 0.37 (A) and 0.44 (B)
+# at the default, against 0.28 for a fixed width. It is bounded at the plan's 0.5 px rather than at
+# 1.3x the measurement, because 0.5 px is the claim the README and roadmap Question 7 make; note
+# that the headroom behind that claim is 0.06 px, not the 0.22 px the horizontal figure alone
+# suggested, and that the plan's "independent of width" does not hold in the corner. Jump bounds
+# are about 1.3x their measurement.
 MAX_TREMOR_RMS = 0.5
+MAX_CORNER_TREMOR_RMS = 0.5
 MAX_TREMOR_JUMP = 1.6
+MAX_VERTICAL_TREMOR_JUMP = 1.3
 
 
 def _assert_tremor(measured: Tremor) -> None:
-    assert measured.centre_rms <= MAX_TREMOR_RMS, measured
-    assert measured.edge_rms <= MAX_TREMOR_RMS, measured
-    assert measured.centre_jump <= MAX_TREMOR_JUMP, measured
-    assert measured.edge_jump <= MAX_TREMOR_JUMP, measured
+    assert measured.x_centre_rms <= MAX_TREMOR_RMS, measured
+    assert measured.x_edge_rms <= MAX_TREMOR_RMS, measured
+    assert measured.y_centre_rms <= MAX_TREMOR_RMS, measured
+    assert measured.y_edge_rms <= MAX_TREMOR_RMS, measured
+    assert measured.x_centre_jump <= MAX_TREMOR_JUMP, measured
+    assert measured.x_edge_jump <= MAX_TREMOR_JUMP, measured
+    assert measured.y_centre_jump <= MAX_VERTICAL_TREMOR_JUMP, measured
+    assert measured.y_edge_jump <= MAX_VERTICAL_TREMOR_JUMP, measured
+    corner = math.hypot(measured.x_edge_rms, measured.y_edge_rms)
+    assert corner <= MAX_CORNER_TREMOR_RMS, f"corner {corner:.3f}: {measured}"
 
 
 @pytest.mark.parametrize("rule", ["fixed", "operator"])
@@ -217,8 +235,7 @@ def test_tremor_of_a_motionless_point_is_below_half_a_pixel(
     params = PathParams(rule=rule, w_min=426.0)  # type: ignore[arg-type]
     _, path = _path(tracking_file, frames, params)
     windows = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)
-    measured = tremor(path, windows, SOURCE_WIDTH)
-    _assert_tremor(measured)
+    _assert_tremor(tremor(path, windows, SOURCE_WIDTH, SOURCE_HEIGHT))
 
 
 @pytest.mark.parametrize("frames", [WINDOW_A, WINDOW_B], ids=["window-A", "window-B"])
@@ -227,7 +244,7 @@ def test_tremor_still_holds_at_the_default_rule_and_floor(
 ) -> None:
     _, path = _path(tracking_file, frames, PathParams())
     windows = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)
-    _assert_tremor(tremor(path, windows, SOURCE_WIDTH))
+    _assert_tremor(tremor(path, windows, SOURCE_WIDTH, SOURCE_HEIGHT))
 
 
 # --- the default rule on the evaluation windows (verdict of phase 4) --------------------------
