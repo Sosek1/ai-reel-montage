@@ -954,15 +954,15 @@ and unit (`max_offset_share`); the S-03 value 280/608 is preserved as 0.4605.
 
 #### Automated
 
-- [x] 5.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
-- [x] 5.2 Motion bounds hold on both evaluation windows
-- [x] 5.3 Type checking passes: `uv run mypy`
-- [x] 5.4 Linting passes: `uv run ruff check`
-- [x] 5.5 Formatting is clean: `uv run ruff format --check src tests`
-- [x] 5.6 Window B renders and verifies itself with the default rule
-- [x] 5.7 Window A renders and verifies itself
-- [x] 5.8 Two runs give the same bytes
-- [x] 5.9 The README names the zoom
+- [x] 5.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest` — d9ea16b
+- [x] 5.2 Motion bounds hold on both evaluation windows — d9ea16b
+- [x] 5.3 Type checking passes: `uv run mypy` — d9ea16b
+- [x] 5.4 Linting passes: `uv run ruff check` — d9ea16b
+- [x] 5.5 Formatting is clean: `uv run ruff format --check src tests` — d9ea16b
+- [x] 5.6 Window B renders and verifies itself with the default rule — d9ea16b
+- [x] 5.7 Window A renders and verifies itself — d9ea16b
+- [x] 5.8 Two runs give the same bytes — d9ea16b
+- [x] 5.9 The README names the zoom — d9ea16b
 
 #### Manual
 
