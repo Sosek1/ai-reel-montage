@@ -966,4 +966,4 @@ and unit (`max_offset_share`); the S-03 value 280/608 is preserved as 0.4605.
 
 #### Manual
 
-- [ ] 5.10 The two final default-rule clips still look like the Phase 4 verdict
+- [x] 5.10 The two final default-rule clips still look like the Phase 4 verdict
