@@ -403,10 +403,16 @@ def test_ball_centre_y_is_interpolated_over_samples_with_a_y() -> None:
     assert np.isnan(ball_centre_y(FrameRange(0, 3), _track([0, 3], [1.0, 2.0]))).all()
 
 
+FIXED = PathParams(rule="fixed")
+
+
 def test_the_fixed_rule_reproduces_a_constant_width_path() -> None:
+    # The rule is named explicitly: with the default params this track (no box heights) would
+    # reach the ceiling through the degenerate branch instead, and the test would stop saying
+    # anything about the fixed rule.
     track = _sampled(400.0 + 12.0 * np.arange(100))
     frames = _frames_of(track)
-    path = _camera(track, frames)
+    path = _camera(track, frames, FIXED)
     assert (path.width == W_MAX).all()
     assert len(path.centre) == len(path.width) == len(path.fallback) == frames.n_frames
     same = camera_centre(frames, track, SOURCE_WIDTH, np.full(len(track.frame_idx), W_MAX), FPS)
@@ -435,6 +441,18 @@ def test_camera_path_carries_the_width_series_to_output_frames() -> None:
     assert np.abs(path.width - expected).max() < 1e-9
     assert path.width[-1] < path.width[0] - 50.0
     assert path.width.min() >= params.w_min - 1e-9
+
+
+def test_the_default_rule_varies_the_width_on_a_track_that_has_box_heights() -> None:
+    """Every other ``DEFAULT_PARAMS`` test in this file uses a track without box heights, so it
+    runs through the degenerate branch and sees the ceiling whatever the default rule is. This
+    one puts real box heights in front of the shipped default (operator-travel, 486 px)."""
+    boxes = np.r_[np.full(80, 68.0), np.full(80, 140.0)]
+    track = _full_track(np.full(160, 960.0), ys=np.full(160, 540.0), boxes=boxes)
+    path = _camera(track, _frames_of(track))
+    assert path.width.max() >= W_MAX - 5.0
+    assert path.width.min() == pytest.approx(DEFAULT_PARAMS.w_min, abs=1e-6)
+    assert path.width[-1] < path.width[0] - 50.0
 
 
 def test_camera_path_without_a_position_is_the_picture_centre_and_all_fallback() -> None:

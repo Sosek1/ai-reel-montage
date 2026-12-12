@@ -27,6 +27,7 @@ from ai_reel_montage.core.camera import (
 from ai_reel_montage.core.window import FrameRange
 from ai_reel_montage.shell.tracking import load_ball_track
 from tests.metrics import (
+    Tremor,
     acceleration_samples,
     pan_speed_samples,
     peak,
@@ -170,7 +171,11 @@ def test_operator_rule_is_wide_in_the_build_up_and_tight_at_the_decisive_moment(
     tracking_file: Path,
 ) -> None:
     # Measured on this build: A 606 / 465, B 580 / 426; the plan review's prototype gave
-    # 607 / 466 / 578 / 426. This is the assertion the rejected ball-travel rule fails.
+    # 607 / 466 / 578 / 426. What separates the operator signal from the rejected ones is
+    # research finding 6 (the only candidate that marks the decisive moment in both windows) and
+    # finding 7's tables; a ball-travel-only rule is not implemented, so that comparison lives in
+    # `research.md`, not here. On window B the bound sits just above the 426 px floor this rule
+    # runs at, so there it asserts "the width reaches its floor on this stretch".
     _, a = _path(tracking_file, WINDOW_A, OPERATOR)
     _, b = _path(tracking_file, WINDOW_B, OPERATOR)
     assert _median_width(a, 0, 14) >= 590
@@ -188,6 +193,22 @@ def test_width_does_not_depend_on_where_the_window_is_cut(tracking_file: Path) -
     assert float(np.max(np.abs(short.width - shared))) <= 4.0
 
 
+# The RMS is the plan's bound (<= 0.5 px, measured 0.27-0.30 against the old route's 1.00). The
+# worst single jump is asserted too: a jump is what the eye reads as a flick, and an RMS that
+# stays low while one frame triples its step would pass unnoticed. Measured on this build, every
+# rule and both windows: 0.96-0.99 px at the centre, 1.19-1.21 px at the crop edge (old route:
+# 3.5-6.9). Bounds are about 1.3x of that. Only the horizontal axis is covered here.
+MAX_TREMOR_RMS = 0.5
+MAX_TREMOR_JUMP = 1.6
+
+
+def _assert_tremor(measured: Tremor) -> None:
+    assert measured.centre_rms <= MAX_TREMOR_RMS, measured
+    assert measured.edge_rms <= MAX_TREMOR_RMS, measured
+    assert measured.centre_jump <= MAX_TREMOR_JUMP, measured
+    assert measured.edge_jump <= MAX_TREMOR_JUMP, measured
+
+
 @pytest.mark.parametrize("rule", ["fixed", "operator"])
 @pytest.mark.parametrize("frames", [WINDOW_A, WINDOW_B], ids=["window-A", "window-B"])
 def test_tremor_of_a_motionless_point_is_below_half_a_pixel(
@@ -197,8 +218,7 @@ def test_tremor_of_a_motionless_point_is_below_half_a_pixel(
     _, path = _path(tracking_file, frames, params)
     windows = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)
     measured = tremor(path, windows, SOURCE_WIDTH)
-    assert measured.centre_rms <= 0.5, measured
-    assert measured.edge_rms <= 0.5, measured
+    _assert_tremor(measured)
 
 
 @pytest.mark.parametrize("frames", [WINDOW_A, WINDOW_B], ids=["window-A", "window-B"])
@@ -207,9 +227,7 @@ def test_tremor_still_holds_at_the_default_rule_and_floor(
 ) -> None:
     _, path = _path(tracking_file, frames, PathParams())
     windows = scale_geometry(path, SOURCE_WIDTH, SOURCE_HEIGHT)
-    measured = tremor(path, windows, SOURCE_WIDTH)
-    assert measured.centre_rms <= 0.5, measured
-    assert measured.edge_rms <= 0.5, measured
+    _assert_tremor(tremor(path, windows, SOURCE_WIDTH))
 
 
 # --- the default rule on the evaluation windows (verdict of phase 4) --------------------------
@@ -245,8 +263,38 @@ def test_evaluation_windows_meet_the_motion_bounds(tracking_file: Path, frames: 
     assert rms(acceleration) <= rms_max, figures
     assert peak(acceleration) <= peak_acc_max, figures
     assert pan_speed <= peak_pan_max, figures
-    assert float(path.width.min()) >= PathParams().w_min - 1e-9
+    assert float(path.width.min()) >= 486.0 - 1e-9  # the literal floor, not PathParams()'s
     assert _check(frames, track, path).passed
+
+
+# Measured in the implementation review on this build, with PathParams() — the phase-4 verdict,
+# operator-travel at the 486 px floor — as median width per named stretch, floor, and the span
+# between the widest and the tightest frame:
+#   window A  608 / 537 px, floor 486.0, span 121.5
+#   window B  580 / 608 px, floor 532.6, span 74.9
+# Every other bound in this file is an upper bound that a constant width satisfies more easily, so
+# without this test the whole suite stays green with the verdict reverted to the fixed rule or to
+# the 426 px floor the user rejected (both measured: 262 and 241 passing). This is the test that
+# says the shipped rule is the one that was watched.
+def test_the_default_rule_is_the_verdict_that_was_watched(tracking_file: Path) -> None:
+    _, a = _path(tracking_file, WINDOW_A, PathParams())
+    _, b = _path(tracking_file, WINDOW_B, PathParams())
+    # Window A carries the build-up / decisive contrast the slice set out to deliver.
+    assert _median_width(a, 0, 14) >= 590, _median_width(a, 0, 14)
+    assert _median_width(a, 16, 34) <= 560, _median_width(a, 16, 34)
+    # Window B deliberately does not, and that is the chosen behaviour, not a shortfall: the ball
+    # travels fast through its decisive moment, the travel envelope holds the frame wide so the
+    # action is not lost, and the user preferred that by watching (roadmap S-04, 2026-12-12). A
+    # rule that tightens here instead — the operator rule, which this file also measures — fails
+    # the second assertion rather than passing this test silently.
+    assert _median_width(b, 0, 52) <= 600, _median_width(b, 0, 52)
+    assert _median_width(b, 54, 58) >= 590, _median_width(b, 54, 58)
+    # The width really moves, and it stops at the floor that was chosen, not at the rejected one.
+    for path, floor in ((a, 486.0), (b, 530.0)):
+        span = float(path.width.max() - path.width.min())
+        assert span >= 55.0, span
+        assert float(path.width.min()) >= floor, path.width.min()
+    assert float(a.width.min()) <= 487.0, a.width.min()  # window A reaches the floor itself
 
 
 _CHILD = textwrap.dedent(
@@ -316,11 +364,14 @@ def _cut(full: BallTrack, frames: FrameRange, context: int) -> BallTrack:
     )
 
 
-def test_operator_rule_keeps_the_ball_inside_over_the_whole_match(
-    tracking_file: Path, match_track: BallTrack
+@pytest.mark.parametrize(
+    "params", [OPERATOR, PathParams()], ids=["operator-426", "default-operator-travel-486"]
+)
+def test_the_zoom_rules_keep_the_ball_inside_over_the_whole_match(
+    tracking_file: Path, match_track: BallTrack, params: PathParams
 ) -> None:
     started = time.perf_counter()
-    context = context_frames(FPS, OPERATOR)
+    context = context_frames(FPS, params)
     # The slicing helper stands in for the reader here (one pass instead of ninety-nine); it must
     # agree with the reader on a window it can be compared against.
     probe = load_ball_track(tracking_file, WINDOW_B, FPS, context)
@@ -331,9 +382,9 @@ def test_operator_rule_keeps_the_ball_inside_over_the_whole_match(
     for k in range(n_windows):
         frames = FrameRange(k * 3_000, 3_000)
         track = _cut(match_track, frames, context)
-        path = camera_path(frames, track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS, OPERATOR)
+        path = camera_path(frames, track, SOURCE_WIDTH, SOURCE_HEIGHT, FPS, params)
         result = _check(frames, track, path)
         assert result.passed, f"minute {k}: {result}"
         tracked += result.tracked
     assert tracked > 250_000  # the check was applied to most of the match, not vacuously
-    print(f"whole-match operator check: {time.perf_counter() - started:.1f} s")
+    print(f"whole-match {params.rule} check: {time.perf_counter() - started:.1f} s")

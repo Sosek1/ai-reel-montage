@@ -44,7 +44,7 @@ Lower-league footballers need reels for their own profiles, especially around tr
 | S-01 | first-playable-clip        | name one timestamp window and get a playable 9:16 clip trimmed from the match     | —                                              | FR-001a, US-01             | done     |
 | S-02 | ball-following-crop        | get a clip whose crop follows the ball from the tracking data                     | S-01                                           | FR-001, FR-002, FR-005, US-01 | done     |
 | S-03 | smooth-camera-path         | get a clip whose frame moves like deliberate camera work, not a jittery follow    | S-02, evaluation windows (named, see `## Evaluation set`)     | FR-002, FR-005, US-01      | done |
-| S-04 | adaptive-zoom              | get a clip that is wide while play builds and tight at the decisive moment        | S-03                                           | FR-005, US-01              | in-progress |
+| S-04 | adaptive-zoom              | get a clip whose zoom breathes with the play: tighter where the camera operator tightens, wide where the ball travels (outcome revised 2026-12-12, see the slice) | S-03                                           | FR-005, US-01              | in-progress |
 | S-05 | multi-window-reel          | name 3–5 windows and get one chronological, hard-cut reel, identical on re-runs   | S-02, evaluation windows (named, see `## Evaluation set`)     | FR-004, FR-006, FR-007, US-01 | proposed |
 | S-06 | evaluation-set-verdict     | watch reels from the named evaluation windows and record a yes/no "would I post"  | S-04, S-05, evaluation windows (named, see `## Evaluation set`) | US-01                    | proposed |
 
@@ -112,7 +112,8 @@ None. Every technical element is introduced inside the first slice that needs it
 
 ### S-04: Adaptive zoom
 
-- **Outcome:** user can get a clip whose zoom is wide while the play builds and tight at the decisive moment, always keeping the action in frame.
+- **Outcome (revised 2026-12-12 — this is the sentence S-06 judges against):** user can get a clip whose zoom breathes with the play — tighter while the source camera operator is tight on the players, wide while the ball is travelling — always keeping the action in frame.
+- **Why the outcome changed (user decision, 2026-12-12, after watching the rendered candidates):** the slice opened with "wide while the play builds, tight at the decisive moment". Built and watched, that turned out to be the wrong goal at one of the two decisive moments. In window B the ball travels fast through the shot: tightening there would crop in on a moving ball and lose the action around it, and the rule the user picked (operator∨travel) deliberately stays at the full 608 px instead — wider there than during the build-up (580 px). Window A, where the play is static, does tighten as originally imagined (608 → 537 px). The user's reading: what the product should do is follow how close the action is, not how important the moment is, and where the ball is travelling that means staying wide. This is a change of understanding arrived at by building and watching, not a deviation from the plan and not a shortfall against it; the original sentence is kept here only as the thing that was revised. Pinned by `tests/integration/test_camera_path.py::test_the_default_rule_is_the_verdict_that_was_watched`.
 - **Change ID:** adaptive-zoom
 - **PRD refs:** FR-005, US-01
 - **Prerequisites:** S-03
@@ -121,7 +122,7 @@ None. Every technical element is introduced inside the first slice that needs it
 - **Unknowns:**
   - What signal tells "the play is building" from "the decisive moment" using only ball and player positions already in the tracking data? — Owner: user. Block: no. (Player positions may inform the zoom per FR-001; picking players by identity is not needed and is out of scope — Open Roadmap Question 2.)
 - **Risk:** The second half of the core rule and the part that separates this from a mechanical crop-follow. Sequenced after the path so zoom changes are judged on an already-stable camera; it moves the same pure computation, so it stays in the same area of the code and is not parallel with S-03.
-- **Delivered (2026-12-12, pending archive):** operator∨travel zoom rule, 486 px floor, chosen by the user by watching re-rendered pairs; the ball stays inside in x and y over the whole match; the render route was replaced inside this slice (Open Roadmap Question 7).
+- **Delivered (2026-12-12, pending archive):** operator∨travel zoom rule, 486 px floor, chosen by the user by watching re-rendered pairs; measured width per stretch — window A 608 → 537 px (build-up → decisive), window B 580 → 608 px (wide at the decisive moment, by design, see the revised outcome above); the ball stays inside in x and y over the whole match at both zoom rules; the render route was replaced inside this slice (Open Roadmap Question 7). Zoom rate r = 0.1 e-folds/s confirmed by the user 2026-12-12.
 - **Status:** in-progress
 
 ### S-05: Multi-window reel
@@ -142,6 +143,7 @@ None. Every technical element is introduced inside the first slice that needs it
 ### S-06: Evaluation-set verdict
 
 - **Outcome:** user can watch the reels generated from the named evaluation windows and record a yes/no "would I post this?" for each.
+- **Read before judging the camera:** S-04's outcome was revised on 2026-12-12 after the clips were watched — the zoom follows how close the action is, not how important the moment is, so window B stays wide at its decisive moment on purpose. Judge against S-04's revised Outcome line, not the original one. Two points of S-04's own viewing were never discussed and are still open: window B's goalmouth tightness and window A's dead time (`context/changes/adaptive-zoom/follow-ups/phase-4-viewing.md`, 4.5 and 4.6).
 - **Change ID:** evaluation-set-verdict
 - **PRD refs:** US-01
 - **Prerequisites:** S-04, S-05, evaluation windows (named, see `## Evaluation set`)
@@ -159,7 +161,7 @@ None. Every technical element is introduced inside the first slice that needs it
 | S-01       | first-playable-clip    | Trim a named window into a playable 9:16 clip           | yes                   | Run `/10x-new first-playable-clip`                              |
 | S-02       | ball-following-crop    | Crop follows the ball from tracking data                | no                    | Run `/10x-research ball-following-crop`                |
 | S-03       | smooth-camera-path     | Smooth, damped camera path from the ball track          | no                    | Run `/10x-research smooth-camera-path`; research OQ 1 first    |
-| S-04       | adaptive-zoom          | Time-varying zoom: wide while building, tight at decisive moment | yes          | S-03 done; run `/10x-new adaptive-zoom`                         |
+| S-04       | adaptive-zoom          | Time-varying zoom following the operator's framing and the ball's travel | yes          | Implemented 2026-12-12; outcome revised, see the slice          |
 | S-05       | multi-window-reel      | Chronological hard-cut reel from 3–5 windows            | no                    | Waits for S-02; the windows are named                           |
 | S-06       | evaluation-set-verdict | Human verdict on reels from the evaluation windows      | no                    | Waits for S-04 and S-05; the windows are named                  |
 

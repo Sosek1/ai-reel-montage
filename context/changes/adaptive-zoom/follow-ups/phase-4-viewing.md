@@ -62,13 +62,17 @@ is the operator rule at the 426 px floor.
 | 4.4 **rule** (a / b / c) | **(b) operator∨travel** — "the most balanced of the three". Every variant from this iteration was called sufficient. |
 | 4.5 B goalmouth at 426 | Not discussed separately; tighter variants judged to darken colours slightly, so tightness is bounded. |
 | 4.6 A dead time | Not discussed; no objection raised. |
-| 4.7 rate r = 0.1 | Not discussed; no "mechanical" remark. |
+| 4.7 rate r = 0.1 | **Confirmed by the user 2026-12-12** (after phase 4, during the review triage): the rate reads as intended and stays at r = 0.1 e-folds/s. |
 | 4.8 **floor** (426 / 486) | **486** — more zoom slightly darkens colours. |
 
 Also noted: a cross played from outside the picture cuts the player off in every variant, so
 the rule does not affect it (pair `A-fixed-vs-operator-travel`).
 
 Chosen rule: **operator-travel**   Chosen floor: **486 px** (confirmed by the user, 2026-12-12)
+Chosen rate: **r = 0.1 e-folds/s** (confirmed by the user, 2026-12-12, after this phase)
+
+Still open, with no user judgement recorded either way: **4.5** (window B's goalmouth tightness)
+and **4.6** (window A's dead time). S-06 is pointed at both from the roadmap.
 
 Consequences, from the plan: a "no" on 4.1-4.3 goes back to the plan as a finding against the
 route, not into a constant. A "mechanical" on 4.7 returns the slice to `/10x-plan` for a second

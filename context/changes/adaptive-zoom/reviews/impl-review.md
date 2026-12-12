@@ -5,7 +5,7 @@
 - **Scope**: Full plan (phases 1–5)
 - **Reviewed phases**: 1, 2, 3, 4, 5
 - **Date**: 2026-12-12
-- **Verdict**: NEEDS ATTENTION
+- **Verdict**: NEEDS ATTENTION (triaged 2026-12-12: 6 fixed, 1 closed by the user, F3 held for a user decision, F6 pending with it)
 - **Findings**: 0 critical, 6 warnings, 3 observations
 
 ## What was checked, and how
@@ -121,7 +121,7 @@ roadmap claims is not what the shipped default produces on one of the two evalua
   - Confidence: MEDIUM — acceptable only if S-04's constants are never touched again.
   - Blind spot: S-05 will render many windows with these defaults; a silent revert would be
     attributed to S-05.
-- **Decision**: PENDING
+- **Decision**: FIXED via Fix A (2026-12-12) — `test_the_default_rule_is_the_verdict_that_was_watched` added with the measured default-rule figures; the whole-match sweep is parametrized over `OPERATOR` and `PathParams()` (both pass, 283 155 tracked frames each); the self-referential floor assertion now reads the literal 486.0. Re-ran both deliberate breaks: reverting the rule to `"fixed"` and lowering the floor to 426 px each fail the new test.
 
 ### F2 — At the shipped default the thesis is inverted on window B, and no test or artefact says so
 
@@ -172,7 +172,7 @@ roadmap claims is not what the shipped default produces on one of the two evalua
     another viewing round.
   - Confidence: MEDIUM — depends entirely on the user's intent, which the phase-4 notes do not
     separate from the overall "most balanced" judgement.
-- **Decision**: PENDING
+- **Decision**: FIXED via Fix A (2026-12-12, user) — recorded as a **change of understanding**, not a shortfall: S-04's Outcome line in `roadmap.md` is revised ('the zoom follows how close the action is, not how important the moment is'), with the reason (tightening on a fast-travelling ball would lose the action) and the measured figures; the slice table row, the backlog row and `change.md` carry it; S-06's entry now says to judge against the revised sentence and names 4.5/4.6 as still open.
 
 ### F3 — The tremor measure is x-only; the adaptive rules add a vertical tremor the fixed route does not have
 
@@ -218,7 +218,7 @@ roadmap claims is not what the shipped default produces on one of the two evalua
   - Confidence: HIGH — measured above; the fixed-rule zeros make the contrast unambiguous.
   - Blind spot: Whether vertical tremor or scaler aliasing is what the user actually saw is still
     untested; only a viewing designed for it (F6) would tell.
-- **Decision**: PENDING
+- **Decision**: **HELD — awaiting the user's decision** between extending the measure to the vertical axis and offering a forced constant width for difficult recordings. No change made; nothing in this review's other fixes touches the tremor measure's axes.
 
 ### F4 — The worst-jump figures are computed and never asserted on real material
 
@@ -235,7 +235,7 @@ roadmap claims is not what the shipped default produces on one of the two evalua
   `tests/unit/test_metrics.py:53`.)
 - **Fix**: Assert `centre_jump` and `edge_jump` against a measured bound (≈1.3× of 1.21 px) in the
   two integration tremor tests, in the same commit as the measurement.
-- **Decision**: PENDING
+- **Decision**: FIXED (2026-12-12) — `_assert_tremor` now bounds `centre_jump` and `edge_jump` at 1.6 px (measured 0.96-0.99 and 1.19-1.21) alongside the RMS, in both integration tremor tests.
 
 ### F5 — `test_the_fixed_rule_reproduces_a_constant_width_path` no longer tests the fixed rule
 
@@ -254,7 +254,7 @@ roadmap claims is not what the shipped default produces on one of the two evalua
 - **Fix**: Pass `PathParams(rule="fixed")` explicitly in that test (restoring what the name says),
   and add one unit case that gives a `DEFAULT_PARAMS` track real `box_height` values so the
   default rule's wiring is covered at the unit tier too.
-- **Decision**: PENDING
+- **Decision**: FIXED (2026-12-12) — `test_the_fixed_rule_reproduces_a_constant_width_path` passes `PathParams(rule="fixed")` explicitly again, and `test_the_default_rule_varies_the_width_on_a_track_that_has_box_heights` covers the shipped default at the unit tier with real box heights.
 
 ### F6 — The acceptance evidence was watched at half width; the one full-frame viewing is the one that read as shakier, and it left no note
 
@@ -285,7 +285,7 @@ roadmap claims is not what the shipped default produces on one of the two evalua
   - Confidence: HIGH — the pair geometry is recorded in the viewing file; the asymmetry is factual.
   - Blind spot: The user's viewing conditions in each session are unknown; the half-width
     explanation is the most likely one, not an established one.
-- **Decision**: PENDING
+- **Decision**: PENDING — depends on F3's direction; raise with the user together with it.
 
 ### F7 — Verdict points 4.5, 4.6 and 4.7 were never discussed, and 4.7 was a gate
 
@@ -302,7 +302,7 @@ roadmap claims is not what the shipped default produces on one of the two evalua
 - **Fix**: Either ask the user the single question 4.7 asks, as part of the F6 re-watch, or record
   in `change.md` that the rate ships unexamined and name it as the first constant to revisit if
   S-06's verdict mentions the zoom.
-- **Decision**: PENDING
+- **Decision**: CLOSED (2026-12-12, user) — the zoom rate reads as intended and stays at r = 0.1; recorded in `phase-4-viewing.md`, `change.md` and the roadmap's Delivered line. 4.5 and 4.6 remain unresolved, with no agreement recorded, and S-06 is pointed at them.
 
 ### F8 — The thesis test's discriminating power is asserted in a comment, not by a test
 
@@ -319,7 +319,7 @@ roadmap claims is not what the shipped default produces on one of the two evalua
   reaches its floor here" rather than a graded tightness.
 - **Fix**: Cite the research finding and table by number in the comment instead of asserting an
   untestable counterfactual, or state the measured figure the rejected rule gave on that stretch.
-- **Decision**: PENDING
+- **Decision**: FIXED (2026-12-12) — the comment now cites research findings 6 and 7 instead of the untestable counterfactual, and says plainly that on window B the bound asserts 'the width reaches its floor on this stretch'.
 
 ### F9 — Nothing here blocks S-05, but `cli._follow` grew while still carrying the S-02 review's F5
 
@@ -342,4 +342,4 @@ roadmap claims is not what the shipped default produces on one of the two evalua
   S-05's plan rather than a discovery.
 - **Fix**: Note both points in `change.md`'s hand-off so S-05's research starts from them; no code
   change in this slice.
-- **Decision**: PENDING
+- **Decision**: FIXED (2026-12-12) — both points written into `change.md` as an explicit hand-off to S-05 (S-02 F5 still open and `cli._follow` grown; clip-relative `sendcmd` timestamps mean per-window renders plus concat).
