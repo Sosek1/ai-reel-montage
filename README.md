@@ -12,17 +12,34 @@ the run instead of skipping it.
 
 ## Usage
 
-Cut one window of a recording into a vertical 1080x1920 H.264 clip with the match audio:
+Cut windows of a recording into one vertical 1080x1920 H.264 reel with the match audio:
 
-    uv run ai-reel-montage --input match.mp4 --window 10:04.78-10:14.78 --output out/clip.mp4
+    uv run ai-reel-montage --input match.mp4 \
+      --window 10:04.78-10:14.78 --window 18:40-18:50 --window 6:20-6:30 --output out/reel.mp4
 
 `--window A-B` takes each side as seconds (`604.78`), `mm:ss[.fff]` (`10:04.78`) or
-`h:mm:ss[.fff]`. Boundaries snap to the nearest source frame. Exactly one window per run.
+`h:mm:ss[.fff]`. Boundaries snap to the nearest source frame. Repeat `--window` for every moment;
+one window is a reel of one. Windows are ordered by match time whatever the order typed, and are
+joined with hard cuts: no transition, and the sound of each window starts with its first picture.
+Overlapping, touching and repeated windows are accepted as given: the footage repeats in the reel,
+and a touching pair shows a cut with a camera jump. No count is enforced.
 
-A window that is empty, reversed or reaches outside the recording is rejected: nothing is written,
-the message names the window and the recording length, and the exit status is 2. A render or probe
-failure exits with status 1. The same inputs give a byte-identical clip. An existing output file is
-overwritten; the output may be neither the input file nor the tracking file.
+Exit status:
+
+- **2** - a window is malformed, empty, reversed or reaches outside the recording (or a path is
+  unusable). Nothing is rendered or written; the message names the window and, for a window outside
+  the recording, the recording length.
+- **0** - the reel was written. If a window could not be read or rendered (tracking file, camera
+  path or render failure), it is left out: one `error: window ... dropped: ...` line per dropped
+  window goes to stderr, and the success line says `K of N windows` and names the windows the reel
+  holds, in order. Exit 0 therefore does not mean every window is in the reel.
+- **1** - nothing could be produced: every window was dropped, or the recording could not be
+  probed or the reel not joined. No file is written and an existing output file is left untouched.
+
+The same inputs give a byte-identical reel. An existing output file is overwritten; the output may
+be neither the input file nor the tracking file. A tracking-file failure at one point of the file
+costs every later window too, because each window's read starts at the top of the file and stops
+early; the windows before it are kept.
 
 ### Following the ball
 
