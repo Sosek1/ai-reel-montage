@@ -796,12 +796,12 @@ simply not byte-comparable with clips rendered after it.
 - [x] 4.2 Type checking passes: `uv run mypy` — f5e958f
 - [x] 4.3 Linting passes: `uv run ruff check` — f5e958f
 - [x] 4.4 Formatting is clean: `uv run ruff format --check src tests` — f5e958f
-- [x] 4.5 Several `--window` values are accepted and a single one still works unchanged
+- [x] 4.5 Several `--window` values are accepted and a single one still works unchanged — f5e958f
 - [x] 4.6 Windows typed out of order produce the same reel as windows typed in order — f5e958f
 - [x] 4.7 A malformed window among valid ones exits 2 and renders nothing — f5e958f
 - [x] 4.8 A window outside the recording among valid ones exits 2 and renders nothing — f5e958f
 - [x] 4.9 A reel built from a subset exits 0, names the dropped window on stderr and the kept windows on stdout in order, and states the kept count against the asked count (`2 of 3 windows`) — f5e958f
-- [x] 4.10 A run that loses every window exits 1 and writes no file
+- [x] 4.10 A run that loses every window exits 1 and writes no file — f5e958f
 - [x] 4.11 The summary says so when the tracking file does not reach a window, and says nothing new when it does — f5e958f
 - [x] 4.12 `tests/integration/test_cli_e2e.py:51-60` still passes unchanged: a window inside a run without a ball still renders — f5e958f
 - [x] 4.13 `cli.py`'s module docstring describes the exit-0 run that prints `error: ...` lines for dropped windows — f5e958f
