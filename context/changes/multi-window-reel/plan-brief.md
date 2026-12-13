@@ -9,7 +9,7 @@
 separate 9:16 clips in an output directory plus `manifest.json`**; joining with transitions is
 montage work done downstream. S-05 was built and reviewed as "several windows -> one joined reel"
 (code at `bf58aa9`); everything below this section describes that as-built shape and is kept as
-history. Two more phases, 6 and 7, remove the join. What stays: match order, the per-window
+history. Three more phases, 6, 7 and 8, remove the join. What stays: match order, the per-window
 sequence in the shell, per-window failure isolation, the exit codes, byte identity.
 
 **The command line's contract changes — this is a break, on purpose:**
@@ -29,21 +29,22 @@ sequence in the shell, per-window failure isolation, the exit codes, byte identi
 | Sound | Clips carry the match audio | Kept as it is; silence is the montage step's choice (Question 10 closed) | Plan (user) |
 | Failure policy | V1-V4 stand: bad input refuses the run (2), a failure mid-run costs its window, all lost is 1 | Nothing in the product change touches it | Plan (user) |
 | Where it is fixed | In S-05, then a short review and archive | No new slice for a removal | Plan (user) |
-| Phases | Two (6 pure/TDD, 7 shell/implement), not the one asked for | The project's own rule splits a phase where numbers end and files begin; phase 6 is additive and green alone | Plan |
-| Stale files | A run first removes the engine's own files (clip-shaped names, the manifest, their `.partial`) and nothing else | The directory then never mixes two runs and never contradicts its manifest | Plan — **confirm** |
-| Manifest when every window drops | Written, with no clips and every window rejected; exit 1 | "Rejected and why" is most needed there; one rule; and it marks the run complete | Plan — **confirm** |
+| Phases | Three (6 pure/TDD, 7 the two file operations, 8 the flip — both `/10x-implement`), not the one asked for; the third came from the amendment's review, so the deleting code lands alone | The project's own rule splits a phase where numbers end and files begin; phase 6 is additive and green alone | Plan |
+| Stale files | A run first removes the engine's own files (clip-shaped names, the manifest, their `.partial`) and nothing else; a `manifest.json` the engine did not write refuses the run (exit 2) instead of being removed | The directory then never mixes two runs and never contradicts its manifest | Plan, confirmed by the owner 2026-12-13 |
+| Manifest when every window drops | Written, with no clips and every window rejected; exit 1 | "Rejected and why" is most needed there; one rule; and it marks the run complete | Plan, confirmed by the owner 2026-12-13 |
 | Completeness | Manifest removed first, written last | A killed run leaves clips without a manifest, which reads as "incomplete" | Plan |
-| `--output x.mp4` or an existing file | Exit 2 | The old call must fail loudly, not create a directory called `x.mp4` | Plan — **confirm** |
-| Time in the name | From the frames the clip holds; total minutes, no hour field (`75m30s`); off-second boundaries as `10m04s780` | Two spellings of a window give one name; football counts minutes | Plan — **confirm** (hour format) |
+| `--output x.mp4` or an existing file | Exit 2 | The old call must fail loudly, not create a directory called `x.mp4` | Plan, confirmed by the owner 2026-12-13 |
+| Time in the name | From the frames the clip holds; total minutes, no hour field (`75m30s`); off-second boundaries as `10m04s780` | Two spellings of a window give one name; football counts minutes | Plan, confirmed by the owner 2026-12-13 |
 | Manifest numbers | Integers only: frames and milliseconds | No float is ever formatted, so the bytes cannot vary | Plan |
-| Manifest messages | Never tool output or a path; a render failure gets a fixed sentence | ffmpeg's text holds temporary file names and would break byte identity | Plan |
+| Manifest messages | Never tool output or a path; a render failure, and any failure wrapping a tool's or library's error (an unreadable tracking file), gets a fixed sentence | ffmpeg's text holds temporary file names and would break byte identity | Plan |
 | Repeated windows | Exact ties ordered by the typed text | Otherwise the manifest would depend on the order typed | Plan |
 | Render | Straight to MP4/AAC; `render_part` is `render_clip` again | The clip is the deliverable; profile recovered from `cf80f01^` | Plan |
 
 | Phase | Route | What it delivers | Key risk |
 | --- | --- | --- | --- |
 | 6. Names, engine-owned files, manifest as pure functions | `/10x-tdd` | `clip_name`, `is_engine_file`, `build_manifest`, `manifest_text`, order independent of typing — additive, the reel still works | The ownership predicate is what a delete relies on: too wide and it removes a user's file |
-| 7. One clip per window into a directory; the join removed | `/10x-implement` | Direct MP4/AAC clips, the directory transaction, the manifest, the CLI contract, tests moved off the join, README | Deleting files: the recording and the tracking file must be protected for every engine name, not one output path |
+| 7. The output directory's two file operations | `/10x-implement` | `clear_engine_files`, `foreign_manifest`, `write_manifest` with their tests in a temporary directory — additive, the reel still works | Deleting files: links, non-files, a removal that fails, somebody else's `manifest.json`, the recording under an engine name |
+| 8. One clip per window into a directory; the join removed | `/10x-implement` | Direct MP4/AAC clips, the run over a directory, the manifest on disk, the CLI contract, tests moved off the join, README | The clear must stay the first step of the run: every refusal (exit 2) and a failed probe leave the directory as it was |
 
 **Manifest (schema 1), in short:** `schema_version`, `source` (file name, size, fps as
 `num`/`den`, frames), `tracking_file`, `windows_asked`, `clips[]` (`number`, `file`, `window`
@@ -56,13 +57,13 @@ an example: plan, Phase 6, change 4.
 `_SAFE_DIRECTORY`, the Matroska/PCM intermediate, `tests/unit/test_reel_parts.py`, the join and
 seam tests. **Cost:** the join's run, the second frame-count pass over the reel (about 35 s of the
 299 s evaluation run) and the intermediates in RAM all disappear; predicted about 260 s for the
-two evaluation windows, to be hand-timed (7.22).
+two evaluation windows, to be hand-timed (8.22).
 
 **Open risks of the amendment:** a failed re-run into a directory removes the previous run's
 clips (that is the price of "never contradicts"); the clips each start with an AAC start-up
 packet, so a downstream stream-copy join would reintroduce the measured ~30 ms hole per seam —
 the README says to decode them; the manifest does not say whether a clip has audio, because the
-engine does not probe for it; manual rows 5.13-5.16 are superseded by 7.19-7.22 and were never
+engine does not probe for it; manual rows 5.13-5.16 are superseded by 8.19-8.22 and were never
 ticked.
 
 **Done when:** three windows typed in any order give `01_`, `02_`, `03_` clips plus a manifest,

@@ -6,13 +6,15 @@
   `plan-brief.md`. Phases 1-5 are history and were read for consistency only.
 - **Mode**: Deep (claims verified against the code and git history directly, no sub-agent)
 - **Date**: 2026-12-13
-- **Verdict**: REVISE
+- **Verdict**: REVISE → SOUND after triage (all 10 findings fixed in the plan, 2026-12-13)
 - **Findings**: 0 critical, 6 warnings, 4 observations
 - **Relation to `reviews/plan-review.md`**: that file is the first review (Phases 1-5, all ten
   findings fixed) and is left untouched. This is a separate report with its own F-numbers; resume
   its triage with `/10x-plan-review context/changes/multi-window-reel/reviews/plan-review-amendment.md`.
-- **Triage**: not done in this session, on the user's instruction — every decision is `PENDING`
-  and the plan was not edited.
+- **Triage**: done on 2026-12-13 on the owner's word ("as recommended"): Fix A for F1 and F6, the
+  single fix for the rest. The flip the report calls "Phase 7" is **Phase 8** in the plan since
+  then, and its rows 7.x are 8.x; the new Phase 7 holds the two file operations. Not done here,
+  because they are not the plan's: F10 items 2-4 (roadmap) and 5 (`CLAUDE.md`).
 
 ## Verdicts
 
@@ -113,7 +115,7 @@ right:
   - Tradeoff: The file is still gone when the line is read.
   - Confidence: HIGH that it works as described; LOW that it protects anyone.
   - Blind spot: None significant.
-- **Decision**: PENDING
+- **Decision**: FIXED via Fix A — P2 narrowed; `is_engine_manifest` (Phase 6 #2, row 6.16), `foreign_manifest` and the refusal inside `clear_engine_files` (Phase 7 #1-#2, row 7.11), exit 2 with a fixed message in the CLI (Phase 8 #3, row 8.14), README and Migration Notes.
 
 ### F2 — `clear_engine_files` leaves three cases to the implementer, and one of them lets an old manifest outlive new clips
 
@@ -152,7 +154,7 @@ right:
   clip's `.partial` is removed and its target is not written; a directory named `manifest.json`
   refuses before any removal; a failing manifest removal (patched `unlink`) removes nothing else
   and reaches no render. Add one Progress row for them.
-- **Decision**: PENDING
+- **Decision**: FIXED — Phase 7 #1: `lstat` classification, links unlinked as links, any other non-file under an engine name refuses before removal, fixed removal order, first `OSError` aborts; rows 7.6, 7.8, 7.9, 7.10.
 
 ### F3 — "Removes nothing" on a refused run is promised by P3 but asserted only for the path checks
 
@@ -181,7 +183,7 @@ right:
   the same file hashes. In the README's exit-status section add one sentence: after exit 2, or
   exit 1 from a failed probe, the directory is untouched and any manifest in it belongs to an
   earlier run.
-- **Decision**: PENDING
+- **Decision**: FIXED — the `Shell` fake records calls to the clear; every exit-2 test and the probe-failure test assert it was never called (Phase 8 #4); row 8.14 widened and an integration case added; the README sentence is in Phase 8 #5.
 
 ### F4 — A `tracking_read` message can carry an absolute path and library text into the manifest, against P9
 
@@ -207,7 +209,7 @@ right:
   ("the tracking file could not be read; the cause is on stderr"), extend 6.11 to it, and extend
   7.11 with a run whose tracking file is unreadable (or not JSON), asserting the manifest holds
   neither the path nor the library's text. stderr keeps the full text, as now.
-- **Decision**: PENDING
+- **Decision**: FIXED — P9 extended; `manifest_message(reason, message, wrapped)` in Phase 6 #4 (row 6.11); `DroppedWindow.wrapped` in Phase 8 #2; row 8.11 and an integration case with a tracking file that is not JSON.
 
 ### F5 — The ownership pattern is described in words; its tests would not go red if it were widened
 
@@ -234,7 +236,7 @@ right:
   `01_06m75s-07m10s.mp4`, `01_06m10s78-07m10s.mp4`, `01_06m10s_07m10s.mp4`,
   `01_06m10s-07m10s.mp4.partial.partial`, `manifest.json.partial.partial`, the empty string. Say
   what `clip_name` does with a number outside `1..asked` (`ValueError`).
-- **Decision**: PENDING
+- **Decision**: FIXED — the pattern is literal in Phase 6 #2 (`re.fullmatch`, ASCII digits, seconds below 60, one `.partial`), with the full rejected list; `clip_name` raises `ValueError` outside `1..asked`; rows 6.7 and 6.9.
 
 ### F6 — Phase 7 carries the surface of the original Phases 3, 4 and 5 in one commit, with the deleting code inside it
 
@@ -269,7 +271,7 @@ right:
   - Tradeoff: One commit and one diff still; the order is a sentence, not a gate.
   - Confidence: MEDIUM.
   - Blind spot: Whether the implementing session's context holds the whole phase.
-- **Decision**: PENDING
+- **Decision**: FIXED via Fix A — new additive Phase 7 (the two file operations, `/10x-implement`); the flip is Phase 8, its rows 8.1-8.22; references renumbered in the plan (5.13-5.16, Performance Considerations) and the brief; P1 rewritten.
 
 ### F7 — The `.mp4` refusal's wording is not pinned, and two criteria cannot go red
 
@@ -298,7 +300,7 @@ right:
   7.5's pattern with `make_reel|ReelResult|joined|_join|join_` (the two `", ".join(` /
   `"\n".join(` calls in `cli.py` do not match) and say in #5 that the listed tests are renamed
   with their assertions. (d) Add `pyproject.toml`'s description to #6.
-- **Decision**: PENDING
+- **Decision**: FIXED — both messages verbatim in Phase 8 #3 and asserted whole; rows 8.5 and 8.18 widened to commands that can fail; tests renamed with their assertions; `pyproject.toml` added to Phase 8 #5.
 
 ### F8 — The test inventory misses a few tests that the new stdout shape or the new contract changes
 
@@ -325,7 +327,7 @@ right:
   the `in out` sentence to "the summary phrases are kept; assertions on a line's start change to
   the file name"; name the seam (`_output_is_file`) beside the `Shell` fake's directory seam; add
   one line to Migration Notes on the single-window stdout.
-- **Decision**: PENDING
+- **Decision**: FIXED — the missing tests, `_args`' default and the two seams are named in Phase 8 #4; the `in out` sentence corrected; Migration Notes gain the single-window stdout line.
 
 ### F9 — The manifest's own example breaks the invariant stated under it, and two roundings disagree
 
@@ -345,7 +347,7 @@ right:
 - **Fix**: (a) Make the example whole: `"windows_asked": 2`, or add the third window. (b) One
   rounding for both, floor, and define `duration_ms` as `end_ms - start_ms`; say so in #1 and #4.
   (c) Leave as is unless the owner wants a leaner schema — no action recommended.
-- **Decision**: PENDING
+- **Decision**: FIXED — (a) the example says `windows_asked: 2` and row 6.12's golden string must satisfy the invariant; (b) milliseconds round down in the manifest as in the name and `duration_ms` is `end_ms - start_ms` (row 6.10); (c) no action, as recommended.
 
 ### F10 — Loose ends in the documents around the amendment
 
@@ -376,7 +378,7 @@ right:
 - **Fix**: At triage strike the four "(confirm)" markers and the sentence announcing them,
   replacing them with "confirmed by the owner, 2026-12-13", in the plan and the brief. Open one
   short `/10x-roadmap` session for items 2-4. Item 5 is the user's edit.
-- **Decision**: PENDING
+- **Decision**: FIXED for item 1 (the "(confirm)" markers are replaced by "confirmed 2026-12-13" in the plan and the brief). Items 2-4 are OPEN for a `/10x-roadmap` session; item 5 is the user's edit of `CLAUDE.md`.
 
 ## Can Phase 6 start as the plan stands?
 

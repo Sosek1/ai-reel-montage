@@ -4,16 +4,16 @@
 > roadmap (v6, S-05 "Revised 2026-12-13") and the PRD (v2: FR-006 withdrawn, FR-007 and FR-008
 > rewritten): N windows give **N separate clips in an output directory plus a manifest**; joining
 > is montage work done downstream. Phases 1-5 below were implemented and reviewed in the old shape
-> (code at `bf58aa9`) and are kept **as history, unedited**. Phases 6 and 7 are the amendment and
+> (code at `bf58aa9`) and are kept **as history, unedited**. Phases 6, 7 and 8 are the amendment and
 > are the only work left. Where they disagree with anything above them, they win.
 >
-> **No longer in force** (the measurements stay true; the code they led to is removed by Phase 7):
+> **No longer in force** (the measurements stay true; the code they led to is removed by Phase 8):
 > the joined file of `## Overview` and `## Desired End State`; the hybrid route, the concat list
 > and the seam among the Key Discoveries; "One path, not two" as *part + join*; every item of
 > `## Critical Implementation Details` except `-bitexact` on the render; the whole of Phase 2
 > (the Matroska/PCM part, `concat_list_text`, `join_parts`); Phase 3's temporary parts directory
 > (criteria 3.10, 3.11); the wording of V2 and V3 where they say "the reel" and "an existing
-> output file is left untouched" (restated in Phase 7); Phase 5's reel, seam and subset-reel tests
+> output file is left untouched" (restated in Phase 8); Phase 5's reel, seam and subset-reel tests
 > (5.5-5.7, 5.10) and its manual rows 5.13-5.16; the two levers recorded under "Measured after
 > implementation" (packet count for the join, where the parts live); review amendments F5 (the
 > render builds MP4/AAC again) and F8 (`ReelJoinError` becomes a manifest failure).
@@ -674,11 +674,13 @@ posting is **not** asked here — that is S-06.
 
 ---
 
-## Amendment 2026-12-13 — settled decisions for Phases 6 and 7
+## Amendment 2026-12-13 — settled decisions for Phases 6, 7 and 8
 
 Decided by the product owner on 2026-12-13 (U1-U6) and, where the owner left it to the plan, by
-this plan (P1-P10). None is open; the implementation follows them literally. P-items the owner
-should still confirm before Phase 7 are marked **(confirm)**.
+this plan (P1-P10). None is open; the implementation follows them literally. P2, P3, P6 and P7
+were confirmed by the owner on 2026-12-13. The review of the amendment
+(`reviews/plan-review-amendment.md`, triaged with the owner the same day) widened P1 to three
+phases and narrowed P2 and P9; its finding numbers are cited as "amendment review F1" and so on.
 
 - **U1 — `--output` is a directory.** Files are named by number in match order plus the window's
   time, e.g. `01_06m10s-07m10s.mp4`. The number counts among the windows **asked**: when window 2
@@ -691,18 +693,23 @@ should still confirm before Phase 7 are marked **(confirm)**.
 - **U5 — V1-V4 stand in principle**: a bad window in the input refuses the run (exit 2); a failure
   during the run costs only its own window; every window lost is exit 1.
 - **U6 — fixed in place in S-05**, then a short review and the archive. No new slice.
-- **P1 — two phases, not one.** The owner asked for one extra phase; it is split at the line the
-  project's chain rule draws ("where numbers end and pixels begin"): Phase 6 is pure functions
-  built test-first and is additive, Phase 7 removes the join and rewires the shell and the CLI.
-  Numbered 6 and 7 rather than 6a/6b because the Progress format keys phases by number.
-- **P2 — one directory holds one run (confirm).** A run that passes the pre-check first removes
+- **P1 — three phases, not one.** The owner asked for one extra phase; it is split at the line
+  the project's chain rule draws ("where numbers end and pixels begin") and once more at the one
+  piece of code that deletes files (amendment review F6): Phase 6 is pure functions built
+  test-first, Phase 7 is the output directory's two file operations — both additive, the engine
+  still writes a reel after each — and Phase 8 removes the join and rewires the shell and the
+  CLI. Numbered 6, 7 and 8 because the Progress format keys phases by number.
+- **P2 — one directory holds one run (confirmed 2026-12-13).** A run that passes the pre-check first removes
   the engine's own files from the output directory — `manifest.json` and every file with a clip's
   name shape, plus their `.partial` leftovers — and nothing else, ever. Only then does it render.
   So the directory never mixes two runs, a dropped window never sits beside a stale clip of the
   same name, and the manifest never contradicts the listing. A second manifest could not live in
   the same directory anyway, which is why accumulating runs in one directory is not offered.
+  **A `manifest.json` is the engine's own only when it reads as one** (amendment review F1): a
+  file of that name which the engine did not write refuses the run with exit 2 and is never
+  removed — the name is too common to own by name alone.
 - **P3 — the manifest is written whenever the per-window stage was reached, also when every
-  window dropped (exit 1) (confirm).** FR-008's "which windows were rejected and why" is most
+  window dropped (exit 1) (confirmed 2026-12-13).** FR-008's "which windows were rejected and why" is most
   needed exactly there; one rule covers every outcome; and the file is the run's completeness
   marker (P4). A run refused at the pre-check (exit 2) writes nothing and removes nothing. This
   replaces V3's "an existing output is left untouched": after an exit-1 run the directory holds a
@@ -713,16 +720,20 @@ should still confirm before Phase 7 are marked **(confirm)**.
 - **P5 — a single `--window` goes to a directory too.** One code path. This breaks the call
   `--output file.mp4`; see P6 and `## Migration Notes`.
 - **P6 — an `--output` ending in `.mp4`, or existing as a file, is refused with exit 2
-  (confirm).** Otherwise the old call would quietly create a directory named `clip.mp4`.
+  (confirmed 2026-12-13).** Otherwise the old call would quietly create a directory named `clip.mp4`.
 - **P7 — the name's time comes from the frames the clip holds, not from the text typed.**
   `370-430`, `6:10-7:10` and `0:06:10-0:07:10` name the same clip the same way. Minutes are total
-  match minutes and do not wrap at an hour (`75m30s`, not `1h15m30s`) **(confirm)**; a boundary
+  match minutes and do not wrap at an hour (`75m30s`, not `1h15m30s`; confirmed 2026-12-13); a boundary
   that is not on a whole second carries milliseconds as `10m04s780`.
 - **P8 — every number in the manifest is an integer**; times are frames plus integer
   milliseconds. No float is ever formatted, so "fixed number formatting" holds by construction.
 - **P9 — the manifest never carries tool output or a path.** A render failure is recorded under
   its reason with a fixed sentence; ffmpeg's text (which holds temporary file names) stays on
   stderr. Files are named by base name only. That is what keeps the manifest byte-identical.
+  The same goes for any failure whose message wraps a tool's or a library's error — a tracking
+  file that cannot be opened or is not JSON carries the path as typed and the parser's text
+  (`shell/tracking.py:129`, `:180`, `:209`): the manifest gets that reason's fixed sentence
+  (amendment review F4).
 - **P10 — exact ties in the order are broken by the typed text.** Today repeated windows keep the
   order typed (`core/reel.py`, `order_windows`); with a manifest recording the typed text, that
   would make the manifest depend on typing order. After this, any permutation of the same
@@ -742,7 +753,7 @@ see yet.
 
 ### Overview
 
-Everything Phase 7 needs that can be decided without touching a file: what a clip is called, which
+Everything Phases 7 and 8 need that can be decided without touching a file: what a clip is called, which
 names in a directory belong to the engine, what the manifest says and how it is spelled, and an
 order that no longer depends on how the windows were typed.
 
@@ -769,6 +780,7 @@ name is deterministic, unique within a run, and readable as match time in a dire
   `<MM>m<SS>s<mmm>`. Each side decides this for itself.
 - Uniqueness comes from the number alone: V5's repeated and overlapping windows get the same time
   text and different numbers.
+- `asked` below 1, or a `number` outside `1..asked`, raises `ValueError`.
 
 Pinned examples at 50 fps: frames 18 500 + 3 000 as window 1 of 2 -> `01_06m10s-07m10s.mp4`;
 55 750 + 3 000 as 2 of 2 -> `02_18m35s-19m35s.mp4`; 30 239 + 500 as 1 of 1 ->
@@ -783,12 +795,35 @@ Pinned examples at 50 fps: frames 18 500 + 3 000 as window 1 of 2 -> `01_06m10s-
 which removes files can never be handed a name the engine would not itself have written.
 
 **Contract**: `MANIFEST_NAME = "manifest.json"` and `is_engine_file(name: str) -> bool`, true for
-the manifest's name, for any name of the clip shape (the number of two or more digits, both times
-in the shape above, the `.mp4` suffix, the whole name matched and case-sensitive), and for either
-with `.partial` appended. False for everything else: `holiday.mp4`, `01_notes.mp4`,
-`1_06m10s-07m10s.mp4`, `01_06m10s-07m10s.mov`, `manifest.json.bak`, a name with a directory
-separator. A property test ties the two rules together: every name `clip_name` can produce is an
+exactly three kinds of name and nothing else:
+
+- the manifest's name;
+- a name that `re.fullmatch` accepts against the clip pattern, with no flags and ASCII digits
+  only (`[0-9]`, never `\d`, which also matches other scripts' digits):
+
+  ```
+  [0-9]{2,}_[0-9]{2,}m[0-5][0-9]s([0-9]{3})?-[0-9]{2,}m[0-5][0-9]s([0-9]{3})?\.mp4
+  ```
+
+- either of the two followed by exactly one `.partial`.
+
+The pattern is deliberately as tight as `clip_name` allows (seconds below 60, the number at least
+two digits); it does not check that the end is after the start. Pinned as **rejected**, each one a
+way such a pattern is usually too wide: `holiday.mp4`, `01_notes.mp4`, `1_06m10s-07m10s.mp4`,
+`01_06m10s-07m10s.mov`, `manifest.json.bak`, a name with a directory separator,
+`x01_06m10s-07m10s.mp4` (a prefix), `01_06m10s-07m10s.mp4.bak` (a suffix),
+`01_06m10s-07m10s.MP4` and `Manifest.json` (letter case), `01_06m10s-07m10s.mp4` followed by a
+newline, a name whose number is written in non-ASCII digits (`٠١_06m10s-07m10s.mp4`),
+`01_6m10s-07m10s.mp4` (one-digit minutes), `01_06m75s-07m10s.mp4` (seconds of 75),
+`01_06m10s78-07m10s.mp4` (two digits of milliseconds), `01_06m10s_07m10s.mp4` (the wrong
+separator), `01_06m10s-07m10s.mp4.partial.partial`, `manifest.json.partial.partial`, and the empty
+string. A property test ties the two rules together: every name `clip_name` can produce is an
 engine file.
+
+`is_engine_manifest(value: object) -> bool` (P2, amendment review F1): true only for a `dict`
+whose `schema_version` is an `int` and not a `bool`, and whose `clips` and `rejected` are both
+lists. It is what tells the engine's manifest from somebody else's `manifest.json`; every future
+schema version must keep those three keys.
 
 #### 3. The follow summary as data
 
@@ -815,7 +850,8 @@ cannot introduce anything that varies between runs.
 **Contract**: `build_manifest(...)` takes the recording's base name and properties (width, height,
 fps, total frames), the tracking file's base name or `None`, and the run's outcomes in match
 order — each a number and a `ReelWindow`, with either a `FollowSummary | None` and
-`tracking_reached`, or a `FailureReason` and the exception's message. It returns nested `dict` /
+`tracking_reached`, or a `FailureReason`, the exception's message and whether that exception
+wraps another one. It returns nested `dict` /
 `list` / `str` / `int` / `bool` / `None` only (P8), keys in exactly this order:
 
 ```json
@@ -829,7 +865,7 @@ order — each a number and a `ReelWindow`, with either a `FollowSummary | None`
     "total_frames": 297469
   },
   "tracking_file": "full_match_tracks.json",
-  "windows_asked": 3,
+  "windows_asked": 2,
   "clips": [
     {
       "number": 1,
@@ -870,8 +906,10 @@ order — each a number and a `ReelWindow`, with either a `FollowSummary | None`
 - `clips` and `rejected` are each in match order; `number` is the same number as in the file name
   and is what links the two lists back to the order asked. `windows_asked` equals
   `len(clips) + len(rejected)`.
-- `end_frame` is exclusive. `*_ms` are integer milliseconds from exact rational arithmetic,
-  rounded half up; at 50 fps they are exact, and the frames are the truth at any rate.
+- `end_frame` is exclusive. `start_ms` and `end_ms` are integer milliseconds from exact rational
+  arithmetic, rounded **down** — the same rounding as the file name's, so the two never disagree
+  — and `duration_ms` is `end_ms - start_ms`. At 50 fps they are exact, and the frames are the
+  truth at any rate.
 - `tracking_file` is `null` without `--tracking`; then `tracking_reached` and `follow` are `null`
   on every clip and the clip is a centre crop. `tracking_reached: false` is V4.
 - `width` / `height` of a clip are the engine's output size (`core/framing.py`,
@@ -879,9 +917,14 @@ order — each a number and a `ReelWindow`, with either a `FollowSummary | None`
 - `reason` is the lower-cased name of the `FailureReason` member. Only the three window-level
   reasons can appear — `tracking_read`, `camera_path`, `render` — because a run-level reason exits
   2 before any manifest exists; `build_manifest` refuses a run-level reason rather than writing it.
-- `message` (P9): for `tracking_read` and `camera_path` the exception's own message, which the
-  engine builds from frame numbers; for `render` always the fixed sentence above, because that
-  exception's text is ffmpeg's and holds temporary file names.
+- `message` (P9) is decided by one pure function, `manifest_message(reason, message, wrapped)`:
+  for `render` always the fixed sentence above, because that exception's text is ffmpeg's and
+  holds temporary file names; for `tracking_read` and `camera_path` the exception's own message
+  when the engine raised it itself (it is built from frame numbers), and the reason's fixed
+  sentence when it wraps another error (`wrapped`, i.e. the exception has a `__cause__`) —
+  `the tracking file could not be read; the cause is on stderr` and
+  `the camera path could not be built; the cause is on stderr`. stderr always keeps the full
+  text.
 - Nothing in the structure is a timestamp, a host name, an absolute path or a duration of the run.
   The schema does not state whether a clip has an audio stream: the engine maps the recording's
   first audio stream when there is one and does not probe for it.
@@ -921,23 +964,131 @@ that imports `json` for this; `core/` does not.
 - Formatting is clean: `uv run ruff format --check src tests`
 - `core/` imports none of `subprocess`, `os`, `pathlib`, `json`, `ijson`, `time`, `random`, `shell`, `cli`
 - `clip_name` gives the five pinned examples, among them `01_06m10s-07m10s.mp4` and `01_10m04s780-10m14s780.mp4`
-- The number counts among the windows asked and is padded to at least two digits, three from 100 windows
+- The number counts among the windows asked and is padded to at least two digits, three from 100 windows; a number outside `1..asked` is a `ValueError`
 - Two spellings of one window give the same name, and a repeated window gets two names that differ only in the number
-- `is_engine_file` accepts every name `clip_name` produces, the manifest and their `.partial` files, and rejects `holiday.mp4`, `01_notes.mp4`, `1_06m10s-07m10s.mp4`, `manifest.json.bak` and a name holding a separator
-- `build_manifest` returns the documented keys in the documented order, clips and rejected windows in match order, and no `float` anywhere in the structure
-- A render failure's manifest message is the fixed sentence even when the exception text holds a path and a pointer address, and a run-level reason is refused
-- `manifest_text` of the same structure is the same text, matches a golden string, and ends in exactly one newline
+- `is_engine_file` accepts every name `clip_name` produces, the manifest and their `.partial` files, and rejects every name on change 2's rejected list — among them a prefixed and a suffixed clip name, `.MP4`, a trailing newline, non-ASCII digits, seconds of 75 and a doubled `.partial`
+- `build_manifest` returns the documented keys in the documented order, clips and rejected windows in match order, no `float` anywhere in the structure, milliseconds rounded down and `duration_ms` equal to `end_ms - start_ms`
+- A render failure's manifest message is the fixed sentence even when the exception text holds a path and a pointer address; a tracking failure that wraps another error gets its fixed sentence and one the engine raised keeps its own message; a run-level reason is refused
+- `manifest_text` of the same structure is the same text, matches a golden string in which `windows_asked` equals the clips plus the rejected windows, and ends in exactly one newline
 - Every permutation of the same windows resolves to the same order, including a window repeated in two spellings
 - `follow_text` returns today's summary sentence and `centre crop`
 - The phase is additive: `shell/reel.py`, `shell/video.py` and `cli.py` are unchanged and `REEL_REQUIRE_SOURCE=1 uv run pytest` passes
+- `is_engine_manifest` accepts a manifest `build_manifest` returns and rejects a list, a `dict` without `clips` or `rejected`, and one whose `schema_version` is a string or a `bool`
 
 ---
 
-## Phase 7: One clip per window into a directory; the join removed
+## Phase 7: The output directory's two file operations
+
+**Route: `/10x-implement`.** Files on disk, so by the chain's rule not a `/10x-tdd` phase. But
+nothing here needs ffmpeg or the recording: every rule is asserted in `tmp_path`, and the tests
+are written with the functions, not after the flip.
+
+**This phase is additive**, like Phase 6: nothing calls these functions yet, `shell/reel.py`,
+`shell/video.py` and `cli.py` do not change, and the engine still writes a joined reel when the
+phase is committed. It was cut out of the flip by the review of the amendment (F6), so that the
+only code in the engine that deletes files gets a commit and a diff of its own.
+
+### Overview
+
+Two operations on the output directory — removing the engine's own files before a run and writing
+the manifest after it — and the one question the first of them has to ask before it removes a
+`manifest.json`: is this one ours.
+
+### Changes Required:
+
+#### 1. Removing the engine's own files
+
+**File**: `src/ai_reel_montage/shell/manifest.py`
+
+**Intent**: The only code that deletes anything, in one small place where "the engine's own files
+and nothing else" (P2) can be read and tested, and where a removal can never leave an old
+manifest beside new clips (P4).
+
+**Contract**: `clear_engine_files(directory, protected)`.
+
+- It looks at the entries of `directory` itself, never below it. A missing directory is nothing
+  to do. Every entry is classified with `lstat`: a symbolic link is a link, whatever it points at,
+  and nothing here ever follows one.
+- The candidates are the entries whose name `is_engine_file` accepts. **Before anything is
+  removed** all of them are checked, and each of these raises `VideoError` with the directory
+  untouched:
+  - a candidate's resolved path equals a resolved `protected` path (the recording, the tracking
+    file) — which also catches a link with an engine name that points at one of them;
+  - a candidate is neither a regular file nor a symbolic link (a directory or anything else under
+    an engine name): the run could not publish under that name, and it is known now rather than
+    after the renders;
+  - `manifest.json` is a regular file and `foreign_manifest` says it is not the engine's.
+- Removal order: `manifest.json`, `manifest.json.partial`, then the rest in sorted name order. A
+  symbolic link is unlinked as a link; its target is never removed and never written through
+  (ffmpeg's `-y` would otherwise write through a link left under a `.partial` name).
+- The first `OSError` — from listing the directory or from a removal — stops the clear and
+  becomes a `VideoError`. Nothing is suppressed, unlike the clean-up in `shell/video.py`: a
+  manifest that cannot be removed leaves the previous run whole, and a failure later in the list
+  leaves a directory without a manifest, which P4 reads as incomplete.
+
+#### 2. Is the manifest ours
+
+**File**: `src/ai_reel_montage/shell/manifest.py`
+
+**Intent**: Read an existing `manifest.json` just far enough to know whether the engine wrote it,
+so that somebody else's file of that very common name is refused instead of deleted (P2).
+
+**Contract**: `foreign_manifest(directory) -> bool`. False when `directory / "manifest.json"` does
+not exist, when it is a symbolic link (the clear removes the link and never reads it), and when
+it is a regular file whose content `is_engine_manifest` accepts. True for a regular file that is
+larger than 1 MiB (not read at all — the engine's own manifest is about 600 bytes a window), that
+cannot be read, that is not UTF-8 JSON, or that `is_engine_manifest` rejects. It never raises.
+
+#### 3. Writing the manifest
+
+**File**: `src/ai_reel_montage/shell/manifest.py`
+
+**Intent**: The manifest appears whole or not at all, and last (P4).
+
+**Contract**: `write_manifest(directory, text, protected)` creates the directory if needed, writes
+`manifest.json.partial` in UTF-8 and renames it over `manifest.json`; it refuses when a protected
+path is either of those two files, and removes the partial file on failure. An `OSError` becomes a
+`VideoError`.
+
+#### 4. Tests
+
+**File**: `tests/unit/test_shell_manifest.py` (new, or the file Phase 6 made for `manifest_text`)
+
+**Intent**: Every sentence of the three contracts above has a test that goes red when it is
+broken; the deleting code is the reason this phase exists.
+
+**Contract**: In `tmp_path`, no ffmpeg, no recording. One test per criterion below. The failing
+removal is made by replacing the module's unlink with one that raises for a chosen name, not by
+changing permissions (a test run as root would pass by accident). **No test measures wall-clock
+time.**
+
+### Success Criteria:
+
+#### Automated Verification:
+
+- Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
+- Type checking passes: `uv run mypy`
+- Linting passes: `uv run ruff check`
+- Formatting is clean: `uv run ruff format --check src tests`
+- `clear_engine_files` removes the manifest, clip-shaped files and their `.partial` files from the directory itself and leaves `notes.txt`, `holiday.mp4` and an engine-named file inside a sub-directory; a missing directory is not an error
+- The removal order is the manifest, its partial file, then the rest in sorted name order
+- A recording, and a tracking file, under an engine name in the directory — directly or through a link with an engine name — each raise `VideoError` with nothing removed
+- A symbolic link named `manifest.json`, and one named as a clip's `.partial`, are removed as links: the target still exists with its bytes unchanged
+- A directory named `manifest.json`, and one named as a clip, each raise `VideoError` before anything is removed
+- A removal that fails raises `VideoError` at once: when it is the manifest's, every other file is still there
+- A `manifest.json` that is not the engine's — not JSON, JSON of another shape, larger than 1 MiB — makes `foreign_manifest` true and `clear_engine_files` raise with nothing removed; the engine's own is false and is removed
+- `write_manifest` creates the directory, writes `manifest.json` through `manifest.json.partial`, leaves no partial file after a failed write, turns an `OSError` into a `VideoError`, and refuses a protected path that is either file
+- The phase is additive: `shell/reel.py`, `shell/video.py` and `cli.py` are unchanged and nothing in `src` calls the new functions
+
+---
+
+## Phase 8: One clip per window into a directory; the join removed
 
 **Route: `/10x-implement`.** Deleting the join, rewiring the shell and the CLI onto Phase 6's
-functions and moving existing tests back onto a direct render is IO work whose proof is a file on
-disk. The pure rules it relies on were driven out test-first in Phase 6.
+functions and Phase 7's file operations, and moving existing tests back onto a direct render is
+IO work whose proof is a file on disk. The pure rules it relies on were driven out test-first in
+Phase 6, and the code that removes files landed with its own tests in Phase 7; this phase adds no
+rule of its own to either.
 
 ### Overview
 
@@ -988,27 +1139,7 @@ clip is rendered to `<name>.partial`, frame-counted once, and renamed into place
 `_publishing`'s own refusal still fires when the recording is that clip or its partial file. The
 module docstring stops mentioning `join_parts`.
 
-#### 2. The output directory's two file operations
-
-**File**: `src/ai_reel_montage/shell/manifest.py`
-
-**Intent**: Put the only code that deletes anything, and the only code that writes the manifest,
-in one small module where the "engine's own files only" rule can be read and tested in one place.
-
-**Contract**:
-
-- `clear_engine_files(directory, protected)` removes, from `directory` itself and not below it,
-  every regular file whose name `is_engine_file` accepts — **the manifest first** (P4). Before any
-  file is removed, every candidate's resolved path is compared with the resolved `protected` paths
-  (the recording and the tracking file); a match raises `VideoError` and nothing has been removed.
-  A missing directory is not an error. An entry with an engine name that is not a regular file is
-  left alone (the publish that needs that name then fails as that window's render failure).
-- `write_manifest(directory, text, protected)` creates the directory if needed, writes
-  `manifest.json.partial` in UTF-8 and renames it over `manifest.json`; it refuses when a protected
-  path is either of those two files, and removes the partial file on failure. An `OSError` becomes
-  a `VideoError`.
-
-#### 3. The run over a directory
+#### 2. The run over a directory
 
 **File**: `src/ai_reel_montage/shell/reel.py`
 
@@ -1019,7 +1150,8 @@ file, write the manifest" — keeping the per-window sequence, the failure mappi
 **Contract**: `make_reel` becomes `make_clips(source, info, crop, windows, tracking, directory)`.
 Its order is fixed:
 
-1. `clear_engine_files(directory, (source, tracking))`.
+1. `clear_engine_files(directory, (source, tracking))` (Phase 7). It is the first thing that
+   touches the directory, and nothing before `make_clips` removes anything.
 2. For each window in match order, with `number` its 1-based position among **all** the windows
    given: the target is `directory / clip_name(number, len(windows), window.frames, info.fps)`;
    `render_window` renders to it or returns the drop. A dropped window leaves no file and does not
@@ -1029,14 +1161,15 @@ Its order is fixed:
 
 `RenderedPart` becomes `RenderedClip` and carries the number, the window, the path, the
 `FollowSummary | None` (no longer a sentence) and `tracking_reached`; `DroppedWindow` gains the
-number. `_follow` returns the `FollowSummary` instead of formatting it. The result type keeps
+number and `wrapped` — whether the caught exception has a `__cause__`, which `manifest_message`
+needs (P9). `_follow` returns the `FollowSummary` instead of formatting it. The result type keeps
 `kept`, `dropped` and the total frame count. `ReelJoinError` is replaced one for one by a
 `VideoError` subclass for a failed manifest write that carries the windows already dropped, so the
 CLI can still report them first (review F8's rule, moved to the step that can now fail last).
 `EXCEPTION_REASONS`, `reason_for` and `render_window`'s `try` are unchanged. The module names
 `core/reel.py` and `shell/reel.py`, and `ReelWindow`, are kept — historical, like the change id.
 
-#### 4. The CLI's contract
+#### 3. The CLI's contract
 
 **File**: `src/ai_reel_montage/cli.py`
 
@@ -1049,11 +1182,19 @@ changing as little of the pinned wording as the new shape allows.
   the parser's description stops saying "reel". It is created, parents included, if it does not
   exist — by the first publish, so a run refused at the pre-check creates nothing.
 - `_path_problem` gains, after the existing input and tracking checks and before any probe, each
-  an exit 2 with one `error: ...` line: the output exists and is not a directory; the output's
-  name ends in `.mp4` in any letter case (P6 — the message says `--output` names a directory); the
-  recording or the tracking file is a file directly inside the output directory under a name
-  `is_engine_file` accepts (`output would overwrite the input` / `... the tracking file`, the
-  existing wording). The two `partial_path` checks against the single output file go.
+  an exit 2 with one `error: ...` line, checked in this order and worded exactly so:
+  - the output's name ends in `.mp4` in any letter case (P6):
+    `--output names a directory (one clip per window is written into it), not a file: <path>`;
+  - the output exists and is not a directory: `--output exists and is not a directory: <path>`;
+  - the recording or the tracking file resolves to a file directly inside the resolved output
+    directory under a name `is_engine_file` accepts: `output would overwrite the input` /
+    `output would overwrite the tracking file`, the existing wording;
+  - the output directory holds a `manifest.json` the engine did not write (`foreign_manifest`,
+    P2): `<path>/manifest.json was not written by this tool; move it or choose another --output`.
+
+  The two new looks at the disk go through seams the unit tier replaces, as `_input_exists` is
+  today: `_output_is_file` and `foreign_manifest`. The two `partial_path` checks against the
+  single output file go.
 - **stdout, when at least one clip was written** — one shape for every count, one window included:
 
   ```
@@ -1075,10 +1216,11 @@ changing as little of the pinned wording as the new shape allows.
   manifest written, P3), when the recording cannot be probed, when the directory cannot be
   cleared, or when the manifest cannot be written — in that last case the dropped windows' lines
   come first, then the manifest's line, and the clips already written stay without a manifest,
-  which by P4 marks the directory incomplete.
+  which by P4 marks the directory incomplete. After exit 2, and after exit 1 from a failed
+  probe, the directory is exactly as it was — a manifest found there belongs to an earlier run.
 - The module docstring is rewritten to this contract.
 
-#### 5. Tests
+#### 4. Tests
 
 **Files**: `tests/unit/test_render_guard.py`, `tests/unit/test_shell_reel.py`,
 `tests/unit/test_cli.py`, `tests/integration/test_video.py`, `tests/integration/test_cli_e2e.py`,
@@ -1094,7 +1236,8 @@ and add the cases the directory and the manifest create.
   `tests/unit/test_render_guard.py`; in `tests/unit/test_shell_reel.py` the two `check_follow`
   tests, the three exception-mapping tests and `test_each_exception_comes_back_as_its_reason`; in
   `tests/unit/test_cli.py` the usage, probe, missing-file and every exit-2 window test (their
-  `shell.joined == []` clauses become "no manifest was written"); in
+  `shell.joined == []` clauses become "`clear_engine_files` was never called and no manifest was
+  written"); in
   `tests/integration/test_video.py` the clip-property tests (9:16 and frame count, audio is AAC
   from 0 and as long as the video, off-grid start, two renders identical, last frames, seek time,
   the scale route, the bar), now calling `render_clip` directly instead of the part-plus-join
@@ -1118,17 +1261,37 @@ and add the cases the directory and the manifest create.
   above), `test_a_run_that_loses_every_window_exits_1_and_writes_nothing` (no clip, one manifest);
   the four CLI tests about the output being an input or its partial file (the directory guards);
   every test of `tests/integration/test_cli_e2e.py` and `tests/integration/test_reel.py` (the
-  output is a directory; the phrases they assert with `in out` are kept).
+  output is a directory; the summary phrases they assert are kept, and an assertion on the start
+  of a clip's line, as in `test_a_tracking_file_that_ends_early_keeps_both_windows_and_says_so`,
+  changes to the file name). Tests whose names still say "join", "joined" or "reel" are renamed
+  with their assertions.
+- **Also changed, named here so that none is found by a red run** (amendment review F8):
+  `_args`' default `output="out/clip.mp4"` in `tests/unit/test_cli.py` (P6 now refuses it; it
+  becomes a directory); `test_success_line_reports_check_and_fallback_counts` (the whole stdout
+  of one window is now two lines, the head ending `1 of 1 windows`); the three reach-note tests
+  `test_a_window_the_tracking_file_does_not_reach_stays_and_the_summary_says_so`,
+  `test_the_summary_says_nothing_about_reach_when_the_track_covers_the_window` and
+  `test_the_reach_note_sits_on_the_window_that_lacks_it` (they index stdout lines);
+  `test_failed_render_leaves_no_file` in `tests/integration/test_video.py` (back onto
+  `render_clip`, assertion unchanged);
+  `test_every_window_unreadable_writes_nothing_and_leaves_an_existing_reel` in
+  `tests/integration/test_reel.py`, whose meaning inverts under P3 (an earlier run's clip is
+  gone, a manifest of rejections is written) and which is renamed to say so.
 - **The unit tier keeps off the disk where it did**: `tests/unit/test_cli.py`'s `Shell` fake loses
-  `join` and gains the directory seam (`clear_engine_files`, `write_manifest`), recording the
-  manifest text; `tests/unit/test_shell_reel.py` already works in `tmp_path` and exercises the two
+  `join` and gains the directory seam (`clear_engine_files`, `write_manifest`), recording every
+  call to the clear and the manifest text, and replaces `_output_is_file` and `foreign_manifest`; `tests/unit/test_shell_reel.py` already works in `tmp_path` and exercises the two
   real functions there.
 - **New, unit**: a dropped middle window leaves `01_` and `03_` and no `02_`; the manifest is
   removed before the first render and written after the last (the order recorded by the fakes); a
   stale engine clip from another run is removed and `notes.txt` and `holiday.mp4` are not; a
   recording, and a tracking file, sitting in the output directory under an engine name are each
   refused before anything is removed and survive, at the CLI (exit 2) and in the shell
-  (`VideoError`); an `--output` that is a file, and one ending in `.mp4`, exit 2 without probing.
+  (`VideoError`); an `--output` that is a file, and one ending in `.mp4`, exit 2 without probing,
+  each with its message asserted whole; a foreign `manifest.json` exits 2 the same way; **every**
+  exit-2 test — the path refusals, the malformed, reversed and out-of-range windows, the unusable
+  crop — and the probe-failure test assert that the clear was never called (amendment review
+  F3); a tracking failure that wraps another error reaches the manifest as the fixed sentence
+  while stderr keeps the full text.
 - **New, integration** (2 s windows, `REEL_REQUIRE_SOURCE=1`): three windows typed out of order
   give exactly `01_`, `02_`, `03_` and `manifest.json`; a second run and a shuffled command give a
   byte-identical directory (every clip and the manifest); the middle window's clip is
@@ -1138,24 +1301,31 @@ and add the cases the directory and the manifest create.
   run twice gives byte-identical manifests holding no absolute path; every window unreadable
   gives exit 1, no clip and a manifest of rejections; the tracking defect rejects the tail (`C`
   and `D`) as `tracking_read`; V4 on the truncated real tracking file keeps both clips, says so on
-  stdout and writes `tracking_reached: false` for both.
+  stdout and writes `tracking_reached: false` for both; a directory holding a finished run, then
+  a run into it with one out-of-range window among good ones, exits 2 and leaves every file's
+  hash unchanged; a tracking file that is not JSON rejects every window as `tracking_read`, and
+  the manifest holds neither that file's path nor the parser's text.
 - **No test measures wall-clock time** (review F1).
 
-#### 6. The README
+#### 5. The README and the package description
 
-**File**: `README.md`
+**Files**: `README.md`, `pyproject.toml`
 
 **Intent**: Document clips, not a reel.
 
 **Contract**: The opening line and the Usage section describe the output directory, the naming
 rule with its examples, `manifest.json` with its fields, that one directory holds one run and the
 engine's own files in it are replaced (P2) while other files are never touched, that an absent
-manifest means an incomplete run (P4), the exit codes as in change 4, that `--output file.mp4` is
+manifest means an incomplete run (P4), the exit codes as in change 3, that `--output file.mp4` is
 refused, that clips are trimmed exactly to the window (U3) and carry the match's sound (U4), and
 that a stream-copy join of the clips leaves a ~30 ms hole in the sound at each seam, so the montage
 step should decode them. "joined with hard cuts", "one window is a reel of one" and the join's
 part of the exit-1 paragraph go. The "Following the ball" section is unchanged apart from its
-example's `--output`.
+example's `--output`. The exit-status section also says that after exit 2, or exit 1 from a
+failed probe, the directory is untouched and any manifest in it belongs to an earlier run; that a
+`manifest.json` the engine did not write refuses the run; and that one window prints the same
+two-line shape as several. `pyproject.toml`'s `description` stops saying "one vertical 9:16
+reel".
 
 ### Success Criteria:
 
@@ -1165,20 +1335,20 @@ example's `--output`.
 - Type checking passes: `uv run mypy`
 - Linting passes: `uv run ruff check`
 - Formatting is clean: `uv run ruff format --check src tests`
-- The join is gone: `grep -rnE "join_parts|concat_list_text|_join_command|ReelJoinError|_SAFE_DIRECTORY|render_part|RenderedPart|matroska|pcm_s16le" src tests` finds nothing and `tests/unit/test_reel_parts.py` does not exist
+- The join is gone: `grep -rnE "_join|join_|joined|concat_list_text|make_reel|ReelResult|ReelJoinError|_SAFE_DIRECTORY|render_part|RenderedPart|matroska|pcm_s16le" src tests` finds nothing and `tests/unit/test_reel_parts.py` does not exist
 - A clip is MP4 holding H.264 at 1080x1920 and AAC audio that starts at 0 and is as long as the video, with the frame count its window asks for
 - Three windows typed out of order give exactly `01_`, `02_`, `03_` clips in match order plus `manifest.json`
 - A second run and a shuffled command give a byte-identical directory: every clip and the manifest
 - A clip from a three-window run is byte-identical to the same window rendered alone
 - A window that fails to render leaves the other clips' bytes and names unchanged, no file under its own name, its number unused, and a `render` entry in the manifest; exit 0 and `2 of 3 windows`
-- The manifest of a run with a rejected window is byte-identical on a second run and holds no absolute path
+- The manifest of a run with a rejected window is byte-identical on a second run and holds no absolute path; a tracking file that is not JSON rejects its windows with the fixed sentence, and that manifest holds neither the file's path nor the parser's text
 - A run that loses every window exits 1, writes no clip and writes a manifest listing every window as rejected
 - A run into a directory holding another run's clips leaves exactly its own clips and manifest plus the files that are not the engine's; the old manifest is removed before the first render and the new one written after the last
-- An `--output` that is a file or ends in `.mp4`, and a recording or tracking file under an engine name in the output directory, each exit 2 with nothing rendered, created or removed
+- An `--output` that is a file or ends in `.mp4`, a `manifest.json` the engine did not write, and a recording or tracking file under an engine name in the output directory, each exit 2 with its exact message; every exit-2 refusal and a failed probe leave a directory holding a finished run byte for byte as it was, the clear never called
 - V4 holds on real records (both clips written, said on stdout, `tracking_reached` false in the manifest) and a tracking defect rejects the tail as `tracking_read`
 - The `check_follow` tests and the exception-mapping tests pass with their assertions unchanged
 - No test measures wall-clock time: `grep -rnE "perf_counter|monotonic|time\.time" tests` finds nothing
-- The README and `cli.py`'s docstring describe the directory, the names, the manifest and the exit codes: `grep -nE "reel\.mp4|joined with" README.md` finds nothing
+- The README and `cli.py`'s docstring describe the directory, the names, the manifest and the exit codes: `grep -nE "reel\.mp4|joined with|one window is a reel" README.md` and `grep -n "9:16 reel" pyproject.toml` find nothing, and `grep -c "manifest.json" README.md src/ai_reel_montage/cli.py` is above zero for both files
 
 #### Manual Verification:
 
@@ -1228,15 +1398,17 @@ rows. Whether the clips are worth posting is **not** asked here — that is S-06
 2. Play it: vertical, no bars, three windows in match time order, hard cuts.
 3. Render the two evaluation windows as one reel and keep it for S-06.
 
-### After the amendment (Phases 6 and 7)
+### After the amendment (Phases 6, 7 and 8)
 
 Unit: the clip-name rule and its examples; the engine-file predicate against names the engine
 writes and names it must never touch; the manifest structure (key order, integers only, match
 order, the reason ids, the fixed render message) and its text; order independence including
 repeated windows typed in two spellings; the directory transaction with ffmpeg faked (numbers
 survive a drop, stale engine files go, foreign files stay, the manifest is removed first and
-written last, a recording or tracking file under an engine name is refused); the CLI contract for
-a directory. Integration, on bounded windows of the recording: one MP4/AAC clip per window; the
+written last, a recording or tracking file under an engine name is refused); the two file
+operations themselves in a temporary directory (links, non-files, a removal that fails, a
+`manifest.json` that is not the engine's); the CLI contract for a directory, every refusal
+asserting that nothing was cleared. Integration, on bounded windows of the recording: one MP4/AAC clip per window; the
 directory byte-identical on a second run and under a shuffled command; a clip from a three-window
 run byte-identical to the same window rendered alone; a dropped window changing neither the bytes
 nor the names of the others; the manifest byte-identical twice with a rejected window in it; V4 on
@@ -1349,13 +1521,13 @@ unchanged in what it is worth.
 The model becomes `speed x (1.5 x clip seconds + 0.12 x the sum of the windows' match minutes +
 0.6 x windows)` - the old one less one counting pass. **That is arithmetic on the review's figures,
 not a measurement**: the evaluation run should fall from 299 s to about 260 s on the review
-session's machine, and Phase 7's hand-timed row (7.22) is where it is checked. Measured in the
+session's machine, and Phase 8's hand-timed row (8.22) is where it is checked. Measured in the
 planning session, to confirm the route rather than the model: a 2 s centre-crop window rendered
-straight to MP4/AAC with the profile Phase 7 restores took 4.2 s, its frame count 0.8 s, and two
+straight to MP4/AAC with the profile Phase 8 restores took 4.2 s, its frame count 0.8 s, and two
 renders into different directories were byte-identical
 (`sha256 ea019956...`, video 100 frames from 0.000 s, AAC from 0.000 s for 2.000 s).
 
-The README's Usage section describes one joined reel and is rewritten in Phase 7.
+The README's Usage section describes one joined reel and is rewritten in Phase 8.
 
 ## Amendments from the implementation review (2026-12-13)
 
@@ -1385,7 +1557,7 @@ it now goes through a part and the join rather than rendering MP4 directly. No t
 the stream profile is unchanged, so nothing downstream breaks; clips rendered before this slice are
 simply not byte-comparable with clips rendered after it.
 
-**After the amendment (Phase 7) the command line's contract changes, on purpose:**
+**After the amendment (Phase 8) the command line's contract changes, on purpose:**
 
 - `--output` names a **directory**, for every count of windows including one. A call written as
   `--output out/clip.mp4` is refused with exit 2 and a message saying so, rather than quietly
@@ -1395,6 +1567,10 @@ simply not byte-comparable with clips rendered after it.
 - A run that gets past the pre-check **replaces the engine's own files in that directory** (those
   with a clip's name shape, and the manifest), including when every window then drops. This
   replaces V3's "an existing output file is left untouched", which described a single file.
+- **One window prints the same two-line shape as several**: a head line ending `1 of 1 windows`
+  and one line for the clip. A script that parsed the old single line must change.
+- An output directory that already holds a `manifest.json` the engine did not write is refused
+  with exit 2; the engine never removes or overwrites such a file.
 - Clips are MP4 with AAC again, each with its own AAC start-up packet. They are meant to be
   decoded by the montage step; a stream-copy join of them reintroduces the measured ~30 ms hole in
   the sound at every seam (research finding 4), and the README says so.
@@ -1507,10 +1683,10 @@ simply not byte-comparable with clips rendered after it.
 
 #### Manual
 
-- [ ] 5.13 The three-window reel plays end to end in a normal player, vertical, with no bars — SUPERSEDED 2026-12-13 by 7.19-7.22 (the engine no longer writes a reel); never ticked
-- [ ] 5.14 The windows appear in match order and each is trimmed to its boundaries — SUPERSEDED 2026-12-13 by 7.19-7.22 (the engine no longer writes a reel); never ticked
-- [ ] 5.15 The cuts are hard and the picture does not glitch at a seam — SUPERSEDED 2026-12-13 by 7.19-7.22 (the engine no longer writes a reel); never ticked
-- [ ] 5.16 The reel from the two evaluation windows is what S-06 will be given, and its wall-clock is in minutes — timed by hand on this one render, because at 60 s a window it costs about three and a half minutes and `CLAUDE.md` runs the automated suite before every commit. Rendered to `out/s05-eval-reel.mp4`: 299 s wall for 120 s of reel (2.5x), seam at 60.00 s; left unticked for the user — SUPERSEDED 2026-12-13 by 7.19-7.22 (the engine no longer writes a reel); never ticked
+- [ ] 5.13 The three-window reel plays end to end in a normal player, vertical, with no bars — SUPERSEDED 2026-12-13 by 8.19-8.22 (the engine no longer writes a reel); never ticked
+- [ ] 5.14 The windows appear in match order and each is trimmed to its boundaries — SUPERSEDED 2026-12-13 by 8.19-8.22 (the engine no longer writes a reel); never ticked
+- [ ] 5.15 The cuts are hard and the picture does not glitch at a seam — SUPERSEDED 2026-12-13 by 8.19-8.22 (the engine no longer writes a reel); never ticked
+- [ ] 5.16 The reel from the two evaluation windows is what S-06 will be given, and its wall-clock is in minutes — timed by hand on this one render, because at 60 s a window it costs about three and a half minutes and `CLAUDE.md` runs the automated suite before every commit. Rendered to `out/s05-eval-reel.mp4`: 299 s wall for 120 s of reel (2.5x), seam at 60.00 s; left unticked for the user — SUPERSEDED 2026-12-13 by 8.19-8.22 (the engine no longer writes a reel); never ticked
 
 ### Phase 6: Clip names, engine-owned files and the manifest as pure functions
 
@@ -1522,17 +1698,18 @@ simply not byte-comparable with clips rendered after it.
 - [ ] 6.4 Formatting is clean: `uv run ruff format --check src tests`
 - [ ] 6.5 `core/` imports none of `subprocess`, `os`, `pathlib`, `json`, `ijson`, `time`, `random`, `shell`, `cli`
 - [ ] 6.6 `clip_name` gives the five pinned examples, among them `01_06m10s-07m10s.mp4` and `01_10m04s780-10m14s780.mp4`
-- [ ] 6.7 The number counts among the windows asked and is padded to at least two digits, three from 100 windows
+- [ ] 6.7 The number counts among the windows asked and is padded to at least two digits, three from 100 windows; a number outside `1..asked` is a `ValueError`
 - [ ] 6.8 Two spellings of one window give the same name, and a repeated window gets two names that differ only in the number
-- [ ] 6.9 `is_engine_file` accepts every name `clip_name` produces, the manifest and their `.partial` files, and rejects `holiday.mp4`, `01_notes.mp4`, `1_06m10s-07m10s.mp4`, `manifest.json.bak` and a name holding a separator
-- [ ] 6.10 `build_manifest` returns the documented keys in the documented order, clips and rejected windows in match order, and no `float` anywhere in the structure
-- [ ] 6.11 A render failure's manifest message is the fixed sentence even when the exception text holds a path and a pointer address, and a run-level reason is refused
-- [ ] 6.12 `manifest_text` of the same structure is the same text, matches a golden string, and ends in exactly one newline
+- [ ] 6.9 `is_engine_file` accepts every name `clip_name` produces, the manifest and their `.partial` files, and rejects every name on change 2's rejected list — among them a prefixed and a suffixed clip name, `.MP4`, a trailing newline, non-ASCII digits, seconds of 75 and a doubled `.partial`
+- [ ] 6.10 `build_manifest` returns the documented keys in the documented order, clips and rejected windows in match order, no `float` anywhere in the structure, milliseconds rounded down and `duration_ms` equal to `end_ms - start_ms`
+- [ ] 6.11 A render failure's manifest message is the fixed sentence even when the exception text holds a path and a pointer address; a tracking failure that wraps another error gets its fixed sentence and one the engine raised keeps its own message; a run-level reason is refused
+- [ ] 6.12 `manifest_text` of the same structure is the same text, matches a golden string in which `windows_asked` equals the clips plus the rejected windows, and ends in exactly one newline
 - [ ] 6.13 Every permutation of the same windows resolves to the same order, including a window repeated in two spellings
 - [ ] 6.14 `follow_text` returns today's summary sentence and `centre crop`
 - [ ] 6.15 The phase is additive: `shell/reel.py`, `shell/video.py` and `cli.py` are unchanged and `REEL_REQUIRE_SOURCE=1 uv run pytest` passes
+- [ ] 6.16 `is_engine_manifest` accepts a manifest `build_manifest` returns and rejects a list, a `dict` without `clips` or `rejected`, and one whose `schema_version` is a string or a `bool`
 
-### Phase 7: One clip per window into a directory; the join removed
+### Phase 7: The output directory's two file operations
 
 #### Automated
 
@@ -1540,24 +1717,42 @@ simply not byte-comparable with clips rendered after it.
 - [ ] 7.2 Type checking passes: `uv run mypy`
 - [ ] 7.3 Linting passes: `uv run ruff check`
 - [ ] 7.4 Formatting is clean: `uv run ruff format --check src tests`
-- [ ] 7.5 The join is gone: `grep -rnE "join_parts|concat_list_text|_join_command|ReelJoinError|_SAFE_DIRECTORY|render_part|RenderedPart|matroska|pcm_s16le" src tests` finds nothing and `tests/unit/test_reel_parts.py` does not exist
-- [ ] 7.6 A clip is MP4 holding H.264 at 1080x1920 and AAC audio that starts at 0 and is as long as the video, with the frame count its window asks for
-- [ ] 7.7 Three windows typed out of order give exactly `01_`, `02_`, `03_` clips in match order plus `manifest.json`
-- [ ] 7.8 A second run and a shuffled command give a byte-identical directory: every clip and the manifest
-- [ ] 7.9 A clip from a three-window run is byte-identical to the same window rendered alone
-- [ ] 7.10 A window that fails to render leaves the other clips' bytes and names unchanged, no file under its own name, its number unused, and a `render` entry in the manifest; exit 0 and `2 of 3 windows`
-- [ ] 7.11 The manifest of a run with a rejected window is byte-identical on a second run and holds no absolute path
-- [ ] 7.12 A run that loses every window exits 1, writes no clip and writes a manifest listing every window as rejected
-- [ ] 7.13 A run into a directory holding another run's clips leaves exactly its own clips and manifest plus the files that are not the engine's; the old manifest is removed before the first render and the new one written after the last
-- [ ] 7.14 An `--output` that is a file or ends in `.mp4`, and a recording or tracking file under an engine name in the output directory, each exit 2 with nothing rendered, created or removed
-- [ ] 7.15 V4 holds on real records (both clips written, said on stdout, `tracking_reached` false in the manifest) and a tracking defect rejects the tail as `tracking_read`
-- [ ] 7.16 The `check_follow` tests and the exception-mapping tests pass with their assertions unchanged
-- [ ] 7.17 No test measures wall-clock time: `grep -rnE "perf_counter|monotonic|time\.time" tests` finds nothing
-- [ ] 7.18 The README and `cli.py`'s docstring describe the directory, the names, the manifest and the exit codes: `grep -nE "reel\.mp4|joined with" README.md` finds nothing
+- [ ] 7.5 `clear_engine_files` removes the manifest, clip-shaped files and their `.partial` files from the directory itself and leaves `notes.txt`, `holiday.mp4` and an engine-named file inside a sub-directory; a missing directory is not an error
+- [ ] 7.6 The removal order is the manifest, its partial file, then the rest in sorted name order
+- [ ] 7.7 A recording, and a tracking file, under an engine name in the directory — directly or through a link with an engine name — each raise `VideoError` with nothing removed
+- [ ] 7.8 A symbolic link named `manifest.json`, and one named as a clip's `.partial`, are removed as links: the target still exists with its bytes unchanged
+- [ ] 7.9 A directory named `manifest.json`, and one named as a clip, each raise `VideoError` before anything is removed
+- [ ] 7.10 A removal that fails raises `VideoError` at once: when it is the manifest's, every other file is still there
+- [ ] 7.11 A `manifest.json` that is not the engine's — not JSON, JSON of another shape, larger than 1 MiB — makes `foreign_manifest` true and `clear_engine_files` raise with nothing removed; the engine's own is false and is removed
+- [ ] 7.12 `write_manifest` creates the directory, writes `manifest.json` through `manifest.json.partial`, leaves no partial file after a failed write, turns an `OSError` into a `VideoError`, and refuses a protected path that is either file
+- [ ] 7.13 The phase is additive: `shell/reel.py`, `shell/video.py` and `cli.py` are unchanged and nothing in `src` calls the new functions
+
+### Phase 8: One clip per window into a directory; the join removed
+
+#### Automated
+
+- [ ] 8.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
+- [ ] 8.2 Type checking passes: `uv run mypy`
+- [ ] 8.3 Linting passes: `uv run ruff check`
+- [ ] 8.4 Formatting is clean: `uv run ruff format --check src tests`
+- [ ] 8.5 The join is gone: `grep -rnE "_join|join_|joined|concat_list_text|make_reel|ReelResult|ReelJoinError|_SAFE_DIRECTORY|render_part|RenderedPart|matroska|pcm_s16le" src tests` finds nothing and `tests/unit/test_reel_parts.py` does not exist
+- [ ] 8.6 A clip is MP4 holding H.264 at 1080x1920 and AAC audio that starts at 0 and is as long as the video, with the frame count its window asks for
+- [ ] 8.7 Three windows typed out of order give exactly `01_`, `02_`, `03_` clips in match order plus `manifest.json`
+- [ ] 8.8 A second run and a shuffled command give a byte-identical directory: every clip and the manifest
+- [ ] 8.9 A clip from a three-window run is byte-identical to the same window rendered alone
+- [ ] 8.10 A window that fails to render leaves the other clips' bytes and names unchanged, no file under its own name, its number unused, and a `render` entry in the manifest; exit 0 and `2 of 3 windows`
+- [ ] 8.11 The manifest of a run with a rejected window is byte-identical on a second run and holds no absolute path; a tracking file that is not JSON rejects its windows with the fixed sentence, and that manifest holds neither the file's path nor the parser's text
+- [ ] 8.12 A run that loses every window exits 1, writes no clip and writes a manifest listing every window as rejected
+- [ ] 8.13 A run into a directory holding another run's clips leaves exactly its own clips and manifest plus the files that are not the engine's; the old manifest is removed before the first render and the new one written after the last
+- [ ] 8.14 An `--output` that is a file or ends in `.mp4`, a `manifest.json` the engine did not write, and a recording or tracking file under an engine name in the output directory, each exit 2 with its exact message; every exit-2 refusal and a failed probe leave a directory holding a finished run byte for byte as it was, the clear never called
+- [ ] 8.15 V4 holds on real records (both clips written, said on stdout, `tracking_reached` false in the manifest) and a tracking defect rejects the tail as `tracking_read`
+- [ ] 8.16 The `check_follow` tests and the exception-mapping tests pass with their assertions unchanged
+- [ ] 8.17 No test measures wall-clock time: `grep -rnE "perf_counter|monotonic|time\.time" tests` finds nothing
+- [ ] 8.18 The README and `cli.py`'s docstring describe the directory, the names, the manifest and the exit codes: `grep -nE "reel\.mp4|joined with|one window is a reel" README.md` and `grep -n "9:16 reel" pyproject.toml` find nothing, and `grep -c "manifest.json" README.md src/ai_reel_montage/cli.py` is above zero for both files
 
 #### Manual
 
-- [ ] 7.19 The clip of window 06:10-07:10 plays in a normal player: vertical, no bars, cut at the window's boundaries, with the match's sound
-- [ ] 7.20 The clip of window 18:35-19:35 plays the same way
-- [ ] 7.21 `manifest.json` of that run, read by the user: both clips in match order with their file names, windows and lengths, and it is what the montage step needs
-- [ ] 7.22 That run's wall-clock is in minutes, timed by hand (it replaces 5.16; no test carries a time)
+- [ ] 8.19 The clip of window 06:10-07:10 plays in a normal player: vertical, no bars, cut at the window's boundaries, with the match's sound
+- [ ] 8.20 The clip of window 18:35-19:35 plays the same way
+- [ ] 8.21 `manifest.json` of that run, read by the user: both clips in match order with their file names, windows and lengths, and it is what the montage step needs
+- [ ] 8.22 That run's wall-clock is in minutes, timed by hand (it replaces 5.16; no test carries a time)
