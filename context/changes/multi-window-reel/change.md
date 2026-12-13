@@ -7,6 +7,14 @@ updated: 2026-12-13
 archived_at: null
 ---
 
+## Product change, 2026-12-13 — the engine does not join
+
+- **Decision (product owner, 2026-12-13):** N windows give N separate 9:16 clips in an output directory plus a manifest; joining is montage work done downstream (animated transitions, an external tool or another agent). The original "one joined reel" was called an error on the product side. Roadmap v6 (S-05, "Revised 2026-12-13") and PRD v2 (FR-006 withdrawn; FR-004, FR-007, FR-008, US-01 rewritten) carry it, commit `209e40a`.
+- **State of this change:** implemented in five phases and reviewed in the old shape (code at `bf58aa9`). The plan was amended on 2026-12-13 with **Phase 6** (names, engine-owned files and the manifest as pure functions, `/10x-tdd`) and **Phase 7** (one clip per window into a directory, the join removed, `/10x-implement`). Those two phases are pending; after them a short implementation review, then the archive. `status` stays `impl_reviewed` because the plan step only ever advances `new`/`preparing` and never moves a later state back — read the plan's Progress, not this field, for what is left.
+- **Settled with the amendment:** `--output` is a directory and files are named `NN_<start>-<end>.mp4` with the number counted among the windows asked; a JSON manifest beside the clips; clips trimmed exactly to the window, no spare frames (Open Roadmap Question 9, closed); clips carry the match's sound (Question 10, closed); V1-V4 stand; fixed in place in this slice.
+- **Superseded below:** the Outcome line, "FR-006", `## Problem`'s "one file", constraint 2's "final file", constraint 6's "final reel file ... whatever joins the parts", constraint 7 (audio is no longer open), and Unknowns 1-3 (assembly, the seam, the technique). They are kept as the record of what the slice was opened for.
+- **The change id is historical:** the slice no longer produces a reel; the folder and the commits keep the name.
+
 ## Notes
 
 - **Outcome:** the user names 3–5 windows and gets one chronological, hard-cut, vertical (9:16) reel that is byte-identical on re-runs and survives one unreadable window (the reel is built from the rest, plus a message naming the one that dropped out — never an empty result).
