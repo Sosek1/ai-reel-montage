@@ -32,6 +32,7 @@ class Shell:
         )
         self.track_error: TrackingError | None = None
         self.render_error: VideoError | None = None
+        self.render_errors: dict[int, VideoError] = {}  # by the window's first frame
         self.probe_error: VideoError | None = None
         self.info = INFO
 
@@ -56,6 +57,8 @@ def shell(monkeypatch: pytest.MonkeyPatch) -> Shell:
     ) -> None:
         if fake.render_error is not None:
             raise fake.render_error
+        if frames.start_frame in fake.render_errors:
+            raise fake.render_errors[frames.start_frame]
         fake.rendered.append((source, frames, fps, crop))
         fake.parts.append(output)
         fake.paths.append(windows)
@@ -144,11 +147,125 @@ def test_missing_argument_exits_2(shell: Shell) -> None:
     assert exc.value.code == 2
 
 
-def test_second_window_exits_2(shell: Shell) -> None:
-    with pytest.raises(SystemExit) as exc:
-        main([*_args(), "--window", "20-30"])
-    assert exc.value.code == 2
-    assert shell.rendered == []
+def _windows(*texts: str) -> list[str]:
+    argv = ["--input", "in.mp4", "--output", "out/reel.mp4"]
+    for text in texts:
+        argv += ["--window", text]
+    return argv
+
+
+def test_several_windows_are_accepted_and_joined_in_match_order(shell: Shell) -> None:
+    assert main(_windows("30-40", "10-20", "50-60")) == 0
+    assert [frames.start_frame for _, frames, _, _ in shell.rendered] == [500, 1500, 2500]
+    ((_, parts, _, output, expected),) = shell.joined
+    assert output == Path("out/reel.mp4") and expected == 1500
+    assert parts == [(part, 500) for part in shell.parts]
+
+
+def test_windows_typed_out_of_order_give_the_same_join_as_in_order(shell: Shell) -> None:
+    assert main(_windows("50-60", "10-20", "30-40")) == 0
+    first = shell.joined[0][1:]
+    shell.joined.clear()
+    assert main(_windows("10-20", "30-40", "50-60")) == 0
+    assert [(n) for _, n in first[0]] == [n for _, n in shell.joined[0][1]]
+    assert [f for _, f, _, _ in shell.rendered[:3]] == [f for _, f, _, _ in shell.rendered[3:]]
+
+
+def test_a_malformed_window_among_valid_ones_exits_2_and_renders_nothing(
+    shell: Shell, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(_windows("10-20", "nonsense", "30-40")) == 2
+    assert capsys.readouterr().err.startswith("error: invalid window")
+    assert shell.probed == [] and shell.rendered == [] and shell.joined == []
+
+
+def test_a_window_outside_the_recording_among_valid_ones_exits_2_and_renders_nothing(
+    shell: Shell, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(_windows("10-20", "5945-5955", "30-40")) == 2
+    assert "5945-5955" in capsys.readouterr().err
+    assert shell.rendered == [] and shell.joined == []
+
+
+def test_a_reversed_window_among_valid_ones_exits_2_and_renders_nothing(
+    shell: Shell, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(_windows("10-20", "40-30")) == 2
+    assert "empty or reversed" in capsys.readouterr().err
+    assert shell.rendered == [] and shell.joined == []
+
+
+def test_overlapping_touching_and_repeated_windows_are_accepted_as_given(shell: Shell) -> None:
+    assert main(_windows("10-20", "20-30", "10-20", "15-25")) == 0
+    assert len(shell.rendered) == 4 and shell.joined[0][4] == 2000
+
+
+def test_a_reel_from_a_subset_exits_0_names_the_dropped_window_and_the_kept_ones(
+    shell: Shell, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shell.render_errors[1500] = VideoError("ffmpeg failed")
+    assert main(_windows("50-60", "30-40", "10-20")) == 0
+    captured = capsys.readouterr()
+    assert captured.err == "error: window 30-40 dropped: ffmpeg failed\n"
+    assert captured.out == (
+        "wrote out/reel.mp4: 1000 frames, 20.00 s, 2 of 3 windows\n"
+        "  10-20: 500 frames, centre crop\n"
+        "  50-60: 500 frames, centre crop\n"
+    )
+    assert shell.joined[0][4] == 1000
+
+
+def test_every_dropped_window_gets_its_own_error_line(
+    shell: Shell, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shell.render_errors.update({500: VideoError("a"), 2500: VideoError("b")})
+    assert main(_windows("10-20", "30-40", "50-60")) == 0
+    captured = capsys.readouterr()
+    assert captured.err == "error: window 10-20 dropped: a\nerror: window 50-60 dropped: b\n"
+    assert "1 of 3 windows" in captured.out
+
+
+def test_a_run_that_loses_every_window_exits_1_and_writes_nothing(
+    shell: Shell, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shell.render_error = VideoError("ffmpeg failed")
+    assert main(_windows("10-20", "30-40")) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "error: window 10-20 dropped: ffmpeg failed\nerror: window 30-40 dropped: ffmpeg failed\n"
+    )
+    assert shell.joined == []
+
+
+def test_a_window_the_tracking_file_does_not_reach_stays_and_the_summary_says_so(
+    shell: Shell, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shell.track = BallTrack(
+        frame_idx=np.arange(30_237, 30_300, 3, dtype=np.int64), x=np.full(21, 1000.0)
+    )
+    assert main(_tracked()) == 0
+    out = capsys.readouterr().out
+    assert out.endswith(", tracking file does not reach this window\n")
+    assert "500 frames, 10.00 s" in out and len(shell.joined) == 1
+
+
+def test_the_summary_says_nothing_about_reach_when_the_track_covers_the_window(
+    shell: Shell, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(_tracked()) == 0
+    assert "reach" not in capsys.readouterr().out
+
+
+def test_the_reach_note_sits_on_the_window_that_lacks_it(
+    shell: Shell, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shell.track = BallTrack(
+        frame_idx=np.arange(0, 1_200, 3, dtype=np.int64), x=np.full(400, 1000.0)
+    )
+    assert main([*_windows("10-20", "30-40"), "--tracking", "tracks.json"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "reach" not in lines[1] and lines[2].endswith("tracking file does not reach this window")
 
 
 def test_missing_input_exits_2_and_does_not_probe(

@@ -1,10 +1,16 @@
 """Command-line entry point (IO shell). Argument parsing and wiring only; no montage logic.
 
-Two kinds of error are kept apart. Usage errors (a missing, unknown or repeated argument) keep
-argparse's own behaviour: ``parser.error`` prints the usage line and raises ``SystemExit(2)``.
+Two kinds of error are kept apart. Usage errors (a missing or unknown argument) keep argparse's
+own behaviour: ``parser.error`` prints the usage line and raises ``SystemExit(2)``.
 Engine errors are returned by ``main`` as an exit code with one ``error: ...`` line on stderr:
-2 for a bad input, tracking file, output or window, 1 for a probe, join, or a window that could
-not be read or rendered (the tracking, camera-path and render failures of a window).
+2 for a bad input, tracking file, output or window (a malformed, reversed or out-of-range window
+refuses the whole run before anything is rendered), 1 for a probe, join, or a run that lost every
+window.
+
+A window that cannot be read or rendered (tracking, camera-path or render failure) drops only
+itself. The reel is then built from the others and ``main`` returns 0 *with* one ``error: ...``
+line on stderr per dropped window; exit 0 therefore does not mean every window is in the reel.
+The stdout line states it: ``K of N windows``, then the windows the reel holds, in match order.
 """
 
 from __future__ import annotations
@@ -12,13 +18,13 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
+from fractions import Fraction
 from importlib.metadata import version
 from pathlib import Path
 
 from ai_reel_montage.core.framing import FramingError
-from ai_reel_montage.core.reel import ReelWindow
-from ai_reel_montage.core.window import WindowError, parse_window, to_frame_range
-from ai_reel_montage.shell.reel import make_reel
+from ai_reel_montage.core.reel import RunRefused, parse_windows, refuses_run, resolve_windows
+from ai_reel_montage.shell.reel import ReelResult, RenderedPart, make_reel
 from ai_reel_montage.shell.video import VideoError, partial_path, probe_source
 
 
@@ -33,7 +39,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--window",
         action="append",
         metavar="A-B",
-        help="window to render; each side is seconds or [h:]mm:ss[.fff], e.g. 10:04.78-10:14.78",
+        help="window to render, repeatable; each side is seconds or [h:]mm:ss[.fff], "
+        "e.g. 10:04.78-10:14.78",
     )
     parser.add_argument(
         "--tracking",
@@ -41,7 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="ball tracking JSON; the crop follows the ball (optional, default: centre crop)",
     )
-    parser.add_argument("--output", type=Path, metavar="PATH", help="clip file to write")
+    parser.add_argument("--output", type=Path, metavar="PATH", help="reel file to write")
     return parser
 
 
@@ -78,10 +85,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ]
     if missing:
         parser.error(f"the following arguments are required: {', '.join(missing)}")
-    if len(args.window) > 1:
-        parser.error("--window may be given only once")
 
-    return _run(args.input, args.window[0], args.output, args.tracking)
+    return _run(args.input, args.window, args.output, args.tracking)
 
 
 def _path_problem(source: Path, output: Path, tracking: Path | None) -> str | None:
@@ -105,29 +110,51 @@ def _path_problem(source: Path, output: Path, tracking: Path | None) -> str | No
     return None
 
 
-def _run(source: Path, window_text: str, output: Path, tracking: Path | None) -> int:
+def _run(source: Path, window_texts: list[str], output: Path, tracking: Path | None) -> int:
     problem = _path_problem(source, output, tracking)
     if problem is not None:
         return _fail(problem, 2)
 
     try:
-        # Parsed before the probe: a malformed window is the caller's error (exit 2) whatever
-        # the input turns out to be, and costs no subprocess.
-        window = parse_window(window_text)
+        # Every window is parsed before the probe and range-checked before anything renders:
+        # which of these refuse the run is core.reel's call (V1), asked once, here.
+        parsed = parse_windows(window_texts)
         info = probe_source(source)
-        frames = to_frame_range(window, info.fps, info.total_frames)
-        reel = make_reel(source, info, [ReelWindow(window_text, frames)], tracking, output)
-    except (WindowError, FramingError) as exc:
+        windows = resolve_windows(window_texts, parsed, info.fps, info.total_frames)
+        reel = make_reel(source, info, windows, tracking, output)
+    except RunRefused as exc:
+        if not refuses_run(exc.reason):
+            raise
+        return _fail(str(exc), 2)
+    except FramingError as exc:
         return _fail(str(exc), 2)
     except VideoError as exc:
         return _fail(str(exc), 1)
 
+    # With one window asked there is nothing to tell its drop apart from; the message stands alone.
+    named = len(windows) > 1
+    for drop in reel.dropped:
+        _fail(f"window {drop.window.text} dropped: {drop.message}" if named else drop.message, 1)
     if not reel.kept:
-        # Every window was dropped: nothing was written.
-        for drop in reel.dropped:
-            _fail(drop.message, 1)
         return 1
-    (part,) = reel.kept
-    seconds = float(frames.n_frames / info.fps)
-    print(f"wrote {output}: {frames.n_frames} frames, {seconds:.2f} s, {part.summary}")
+    print(_success(output, reel, len(windows), info.fps))
     return 0
+
+
+def _detail(part: RenderedPart) -> str:
+    # ``tracking_reached`` is None without a tracking file, True when the file covers the window.
+    note = ", tracking file does not reach this window" if part.tracking_reached is False else ""
+    return f"{part.summary}{note}"
+
+
+def _success(output: Path, reel: ReelResult, asked: int, fps: Fraction) -> str:
+    seconds = float(reel.n_frames / fps)
+    head = f"wrote {output}: {reel.n_frames} frames, {seconds:.2f} s"
+    if asked == 1:
+        return f"{head}, {_detail(reel.kept[0])}"
+    lines = [f"{head}, {len(reel.kept)} of {asked} windows"]
+    lines += [
+        f"  {part.window.text}: {part.window.frames.n_frames} frames, {_detail(part)}"
+        for part in reel.kept
+    ]
+    return "\n".join(lines)

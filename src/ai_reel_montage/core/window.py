@@ -29,6 +29,14 @@ class WindowError(ValueError):
     """A malformed or out-of-range window; the message is shown to the caller verbatim."""
 
 
+class EmptyWindowError(WindowError):
+    """A window that covers no frame, or ends before it starts."""
+
+
+class OutsideRecordingError(WindowError):
+    """A window that reaches outside the recording."""
+
+
 @dataclass(frozen=True)
 class Window:
     """A time interval in seconds from the start of the recording."""
@@ -92,9 +100,9 @@ def to_frame_range(window: Window, fps: Fraction, total_frames: int) -> FrameRan
     start_frame = _nearest_frame(window.start, fps)
     n_frames = _nearest_frame(window.end, fps) - start_frame
     if n_frames < 1:
-        raise WindowError("window is empty or reversed: it must cover at least one frame")
+        raise EmptyWindowError("window is empty or reversed: it must cover at least one frame")
     if start_frame >= total_frames or start_frame + n_frames > total_frames:
-        raise WindowError(
+        raise OutsideRecordingError(
             f"window {_format_seconds(window.start)}-{_format_seconds(window.end)} s is outside "
             f"the recording ({_format_seconds(Fraction(total_frames) / fps)} s)"
         )

@@ -9,12 +9,21 @@ Rules fixed here (each has a named test):
 - A failure either drops only its own window or refuses the whole run (settled decision V1).
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from fractions import Fraction
 
 from ai_reel_montage.core.camera import BallTrack
-from ai_reel_montage.core.window import FrameRange
+from ai_reel_montage.core.window import (
+    EmptyWindowError,
+    FrameRange,
+    OutsideRecordingError,
+    Window,
+    WindowError,
+    parse_window,
+    to_frame_range,
+)
 
 
 @dataclass(frozen=True)
@@ -51,6 +60,37 @@ _RUN_LEVEL = frozenset(
 def refuses_run(reason: FailureReason) -> bool:
     """True when ``reason`` refuses the whole run; False when it drops only its own window."""
     return reason in _RUN_LEVEL
+
+
+class RunRefused(Exception):
+    """A window the run cannot start with; ``reason`` is the run-level reason, str() the message."""
+
+    def __init__(self, reason: FailureReason, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+def parse_windows(texts: Sequence[str]) -> tuple[Window, ...]:
+    """Parse every window as typed; the first malformed one refuses the run."""
+    try:
+        return tuple(parse_window(text) for text in texts)
+    except WindowError as exc:
+        raise RunRefused(FailureReason.MALFORMED_WINDOW, str(exc)) from exc
+
+
+def resolve_windows(
+    texts: Sequence[str], windows: Sequence[Window], fps: Fraction, total_frames: int
+) -> tuple[ReelWindow, ...]:
+    """The windows as frames of the recording, in match order; the first bad one refuses the run."""
+    resolved: list[ReelWindow] = []
+    for text, window in zip(texts, windows, strict=True):
+        try:
+            resolved.append(ReelWindow(text, to_frame_range(window, fps, total_frames)))
+        except EmptyWindowError as exc:
+            raise RunRefused(FailureReason.EMPTY_OR_REVERSED_WINDOW, str(exc)) from exc
+        except OutsideRecordingError as exc:
+            raise RunRefused(FailureReason.OUTSIDE_RECORDING, str(exc)) from exc
+    return order_windows(resolved)
 
 
 def order_windows(windows: Iterable[ReelWindow]) -> tuple[ReelWindow, ...]:

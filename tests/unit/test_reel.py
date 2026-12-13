@@ -1,15 +1,20 @@
 """The reel's pure part: match order, the frame total and the drop decision."""
 
 import random
+from fractions import Fraction
 
 import numpy as np
+import pytest
 
 from ai_reel_montage.core.camera import BallTrack
 from ai_reel_montage.core.reel import (
     FailureReason,
     ReelWindow,
+    RunRefused,
     order_windows,
+    parse_windows,
     refuses_run,
+    resolve_windows,
     total_frames,
     track_reaches,
 )
@@ -116,3 +121,48 @@ def test_a_track_that_ends_inside_the_window_does_not_reach_its_end() -> None:
 
 def test_an_empty_track_does_not_reach() -> None:
     assert not track_reaches(_track(), FrameRange(100, 100))
+
+
+def test_a_malformed_window_refuses_the_run_under_its_own_reason() -> None:
+    with pytest.raises(RunRefused) as info:
+        parse_windows(["10-20", "nonsense"])
+
+    assert info.value.reason is FailureReason.MALFORMED_WINDOW
+    assert refuses_run(info.value.reason)
+    assert str(info.value).startswith("invalid window")
+
+
+def test_windows_resolve_in_match_order_with_their_typed_text() -> None:
+    texts = ["30-40", "10-20", "50-60"]
+
+    resolved = resolve_windows(texts, parse_windows(texts), Fraction(50), 297_469)
+
+    assert [w.text for w in resolved] == ["10-20", "30-40", "50-60"]
+    assert [w.frames.start_frame for w in resolved] == [500, 1500, 2500]
+
+
+def test_a_reversed_or_empty_window_refuses_the_run() -> None:
+    texts = ["10-20", "30-30"]
+
+    with pytest.raises(RunRefused) as info:
+        resolve_windows(texts, parse_windows(texts), Fraction(50), 297_469)
+
+    assert info.value.reason is FailureReason.EMPTY_OR_REVERSED_WINDOW
+
+
+def test_a_window_outside_the_recording_refuses_the_run() -> None:
+    texts = ["10-20", "5945-5955"]
+
+    with pytest.raises(RunRefused) as info:
+        resolve_windows(texts, parse_windows(texts), Fraction(50), 297_469)
+
+    assert info.value.reason is FailureReason.OUTSIDE_RECORDING
+    assert "5945-5955" in str(info.value)
+
+
+def test_overlapping_touching_and_repeated_windows_are_all_accepted() -> None:
+    texts = ["10-20", "10-20", "20-30", "15-25"]
+
+    resolved = resolve_windows(texts, parse_windows(texts), Fraction(50), 297_469)
+
+    assert len(resolved) == 4
