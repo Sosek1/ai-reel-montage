@@ -95,8 +95,12 @@ renders real windows.
   clip, which is the only evidence offered.
 - Matroska stores timestamps in milliseconds; 50 fps is exact, a rate like 30000/1001 would not be.
   Only one recording exists here, so this is untested inference.
-- The tracking reads are about 10% of the reels in scope but grow with a window's position in the
-  match; a reel of many short windows late in a match would see them approach the render cost.
+- Rendering is linear in the reel's duration (1.58 s per second of material at both 10 s and 60 s
+  windows, no per-window fixed cost), but each window's tracking read is priced by its position in
+  the match, not its length. The research numbers were taken on 60 s development windows, where the
+  reads are ~10%; at the product's real shape — four 15 s moments, about a two-minute run — they are
+  ~20%, and a third of the run for short moments late in a match. The guardrail holds at every one
+  of these shapes; what changes is what the single-pass read lever is worth.
 
 ## Success Criteria (Summary)
 

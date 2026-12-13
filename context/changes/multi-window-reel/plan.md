@@ -592,10 +592,32 @@ posting is **not** asked here — that is S-06.
 Research measured a 150 s five-window reel at about 222 s on the hybrid route — 1.5 times the reel's
 own duration, inside the PRD's "minutes, not hours" with a wide margin. The join adds 5.2-5.6 s and
 141 MB of intermediate parts for that reel; peak memory stays at one render's 0.53 GB because the
-windows run one at a time. The tracking reads cost 23.1 s of that run, about 10%; they grow with a
-window's position in the match (about 0.13 s per match minute), so a reel of many short windows late
-in a match would see them approach the render cost. That is a recorded lever, not work for this
-slice.
+windows run one at a time.
+
+**The render is linear in the reel's duration and the tracking read is not.** Measured at both
+lengths, rendering costs the same 1.58 s per second of material for a 10 s window as for a 60 s one,
+with no per-window fixed cost above the noise — so how the reel is split between windows does not
+change the render total. Each window, however, costs one tracking read, whose price is the window's
+position in the match (about 0.13 s per match minute) and **not** its length: a 15 s moment in the
+80th minute reads exactly as slowly as a 60 s one there. The cost model is therefore
+`1.6 × reel seconds` + `0.13 × the sum of the moments' match minutes` + a few seconds for the join.
+
+This matters because the windows used in development are not the shape of the product. The research
+numbers were taken on 60 s windows, where the reads are about 10% of the run; the product's real
+shape is closer to four 15 s moments in a reel of about 90 s. For four moments spread across the
+match that is roughly 95 s of rendering against 24 s of reads — about two minutes in total, and the
+reads are now **20%** of it rather than 10%, because the rendering shrank and the reads did not.
+Five short moments in the last quarter of a match push the reads towards a third of the run. The
+guardrail holds comfortably at every one of these shapes, so this changes nothing in the plan; it
+changes what the recorded lever is worth. Even then, one pass serving every window (13.1 s against
+the sum of the separate reads) saves tens of seconds on a run of minutes — still not work for this
+slice, but worth re-reading with these proportions rather than the 10% figure.
+
+Short windows do not weaken what is inside them: the reader already pulls 10 s of track beyond each
+side of a window (`context_frames`, sized to the lowest filter cutoff), so a 15 s window is smoothed
+with real context at both edges rather than off its own 15 s of signal, and since the S-04 review the
+zoom baseline is a constant of the recording — the same action cut at 10 s and at 60 s differs by at
+most 3 px in width.
 
 ## Migration Notes
 
