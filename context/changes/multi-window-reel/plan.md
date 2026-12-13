@@ -745,15 +745,15 @@ simply not byte-comparable with clips rendered after it.
 
 #### Automated
 
-- [ ] 1.1 Unit tests pass: `uv run pytest -m "not integration"`
-- [ ] 1.2 Type checking passes: `uv run mypy`
-- [ ] 1.3 Linting passes: `uv run ruff check`
-- [ ] 1.4 Formatting is clean: `uv run ruff format --check src tests`
-- [ ] 1.5 `core/` imports none of `subprocess`, `os`, `pathlib`, `json`, `ijson`, `time`, `random`
-- [ ] 1.6 Windows given out of order come back in match order, and a shuffled input gives the same sequence as a sorted one
-- [ ] 1.7 Overlapping, touching and repeated windows all survive the ordering unchanged in count
-- [ ] 1.8 The reel's frame total equals the sum of its windows' frames, including when windows overlap
-- [ ] 1.9 The predicate classifies every member of the enumeration, and the run-level set is exactly V1's: a malformed window, a reversed or empty window, a window outside the recording, an unusable crop
+- [x] 1.1 Unit tests pass: `uv run pytest -m "not integration"`
+- [x] 1.2 Type checking passes: `uv run mypy`
+- [x] 1.3 Linting passes: `uv run ruff check`
+- [x] 1.4 Formatting is clean: `uv run ruff format --check src tests`
+- [x] 1.5 `core/` imports none of `subprocess`, `os`, `pathlib`, `json`, `ijson`, `time`, `random`
+- [x] 1.6 Windows given out of order come back in match order, and a shuffled input gives the same sequence as a sorted one
+- [x] 1.7 Overlapping, touching and repeated windows all survive the ordering unchanged in count
+- [x] 1.8 The reel's frame total equals the sum of its windows' frames, including when windows overlap
+- [x] 1.9 The predicate classifies every member of the enumeration, and the run-level set is exactly V1's: a malformed window, a reversed or empty window, a window outside the recording, an unusable crop
 
 ### Phase 2: Shell — the part format and the concat join
 
