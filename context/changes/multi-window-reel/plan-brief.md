@@ -38,7 +38,7 @@ it holds, stderr names the one that dropped and why, exit status 0.
 | Evaluation set | Stays at two windows; tests get a third short one | With two windows, dropping one leaves a reel with no seam, so the test would not exercise what it is for | User, before research |
 | Audio | Untouched, as in the recording | No audio rules designed up front; whether the hard cut is audible belongs to S-06's viewing | User, before research |
 | V1 — what refuses the run | Malformed, reversed and out-of-range windows refuse the whole run before anything renders; tracking, camera-path and render failures drop their own window | Input mistakes are known in under a second and cost nothing to fix, instead of a 3-4 minute render of a reel missing a moment | Plan |
-| V2 — reel from a subset | Exit 0, one stderr line per dropped window, stdout names the kept windows in order | The NFR asks for a reel plus a message, not a failure; naming the kept windows makes the gap visible without reading stderr | Plan |
+| V2 — reel from a subset | Exit 0, one stderr line per dropped window, stdout names the kept windows in order and the kept count against the asked count (`2 of 3 windows`) | The NFR asks for a reel plus a message, not a failure; exit 0 alone cannot tell a complete reel from a subset, so the count carries that for a caller | Plan, count added at plan review |
 | V3 — every window dropped | No file, existing output untouched, exit 1 (an input mistake has already exited 2 at the pre-check) | Keeps today's split and the single-window behaviour as the N=1 case, with no third exit code | Plan |
 | V4 — tracking does not reach a window | Keep the window, say so in the summary | Closes the one measured silent gap without disturbing the pinned behaviour for a run without a ball | Plan |
 | V5 — order, overlap, count | Sort by frame range; accept overlapping, touching and repeated windows; do not enforce 3-5 | Sorting serves FR-004 and determinism at once; merging would change the framing of both windows (137 of 300 frames differ) | Plan |
@@ -58,7 +58,7 @@ merging overlapping windows; enforcing the 3-5 count; changing `load_ball_track`
 ## Architecture / Approach
 
 Per window, in match order: read the track, build the path, derive the geometry, run `check_follow`,
-render a part into a temporary directory — Matroska with `pcm_s16le` audio, the video encoded
+render a part into a temporary directory (named by position in the sorted list, `part-000.mkv`, …) — Matroska with `pcm_s16le` audio, the video encoded
 exactly as today. Then one concat-demuxer pass over the surviving parts: video stream copied,
 audio encoded to AAC once, explicit per-entry durations taken from the engine's own frame counts,
 published through the existing atomic publish against the summed frame total. The sequence that
@@ -71,10 +71,10 @@ window-level split and the ordering live in `core/` as pure logic.
 | Phase | Route | What it delivers | Key risk |
 | --- | --- | --- | --- |
 | 1. Core: order, frame total, drop decision | `/10x-tdd` | Deterministic match-time ordering, the reel's expected frame count, the run-level/window-level split as pure logic | Thin phase; the real risk is leaving a reason unclassified |
-| 2. Shell: part format and concat join | `/10x-tdd` | Parts with PCM audio, a concat list with explicit durations, a join under the silent-stderr rule | The join is silent at `-v error` when it damages the sound — PCM in the part is what prevents it |
-| 3. F5: sequence out of the CLI, reel orchestrated | `/10x-implement` | One window to one result, the reel built from survivors, the temporary directory always removed | `check_follow` must stay on the route to every render (S-02 F4) |
+| 2. Shell: part format and concat join | `/10x-tdd` | Parts with PCM audio, a concat list with explicit durations, a join under the silent-stderr rule — all added *beside* `render_clip`, so the phase is green on its own | The join is silent at `-v error` when it damages the sound — PCM in the part is what prevents it |
+| 3. F5: sequence out of the CLI, reel orchestrated | `/10x-implement` | One window to one result, the reel built from survivors, the temporary directory always removed; `render_clip` retires and its tests follow the part and the join | `check_follow` must stay on the route to every render (S-02 F4) — pinned here by a named test, not by a claim |
 | 4. CLI contract: windows, exit codes, messages | `/10x-tdd` | Several `--window`, the settled failure policy, the tracking-coverage statement | The pinned "window without a ball still renders" must keep its meaning |
-| 5. Real material: three windows, determinism, seam | `/10x-implement` | Integration tests on the recording and a README that names the reel | Only here can a wrong seam or a non-reproducible join actually show |
+| 5. Real material: three windows, determinism, seam | `/10x-implement` | Integration tests on the recording — including the subset reel's byte identity — and a README that names the reel | Only here can a wrong seam or a non-reproducible join actually show |
 
 **Prerequisites:** S-02 done (it is); the evaluation windows named (they are); ffmpeg and the
 recording under `transfer-*/` for the integration tier.
@@ -85,10 +85,12 @@ renders real windows.
 
 - The subset reel's byte identity is an inference from two measured facts (a part's bytes depend
   only on its window; the join's bytes depend only on the list of parts) — the subset case itself
-  was not run twice. Phase 5 turns it into a test.
+  was not run twice. Phase 5 criterion 5.10 turns it into a test: the two-window reel that falls out
+  of a three-window run is compared byte for byte with the reel of those two windows named alone.
 - A tracking defect removes a contiguous tail of windows, not one in the middle, because every read
   streams from the top of the file. The requirement is still met, but one cause will name several
-  windows in the message.
+  windows in the message — Phase 5 asserts the tail rather than pretending it is one window, and the
+  single-window drop is tested through a render failure instead.
 - Nobody has listened to a seam. The sound is hard-cut like the picture and the waveform step at the
   cut has the shape of a click; whether it is heard in stadium noise is for S-06.
 - Platform acceptance was not tested. The reel's stream profile and atom order equal today's single
@@ -109,5 +111,6 @@ renders real windows.
   video frame.
 - The same command run twice gives byte-identical output.
 - One unreadable window among three costs that window and nothing else: a two-window reel, the
-  dropped one named, exit 0 — and a run that loses every window writes nothing and leaves an
-  existing output untouched.
+  dropped one named, exit 0, and a stdout line saying `2 of 3 windows` so a caller sees the gap
+  without reading stderr — and a run that loses every window writes nothing and leaves an existing
+  output untouched.

@@ -4,7 +4,7 @@
 - **Plan**: `context/changes/multi-window-reel/plan.md`
 - **Mode**: Deep
 - **Date**: 2026-12-13
-- **Verdict**: REVISE
+- **Verdict**: REVISE → SOUND after triage (all 10 findings fixed in the plan, 2026-12-13)
 - **Findings**: 3 critical, 5 warnings, 2 observations
 
 ## Verdicts
@@ -64,7 +64,7 @@ about the edges of that carry-over, not about the route.
   - Confidence: HIGH — V1 and criterion 4.8 are unambiguous, finding 11 was measured twice.
   - Blind spot: Whether a zeroed stretch in an AV1 stream-copy reliably produces stderr on *this*
     ffmpeg build in a 3-window reel was measured once, on a single window.
-- **Decision**: PENDING
+- **Decision**: FIXED — Phase 5's recipe list replaced: a render failure under the third window as the primary case, a tracking record removed after the second window as a tail-drop case, and "a window past the end of the recording" left to Phase 4's criterion 4.8.
 
 ### F2 — Phase 2 cannot be committed green as scoped
 
@@ -106,7 +106,7 @@ about the edges of that carry-over, not about the route.
   - Confidence: MEDIUM — workable, but it merges what Phase 3 exists to separate.
   - Blind spot: The e2e byte-identity test would then be pinning the new route a phase before it is
     orchestrated.
-- **Decision**: PENDING
+- **Decision**: FIXED via Fix A — Phase 2 is additive (`render_part`, the list builder and the join beside `render_clip`, no call site touched, criterion 2.12 pins it); Phase 3 gains item #4, which deletes `render_clip` and moves its tests; criterion 2.8 now counts with `_count_frames`.
 
 ### F3 — The subset reel's byte identity is promised but no criterion tests it
 
@@ -125,7 +125,7 @@ about the edges of that carry-over, not about the route.
 - **Fix**: Add criterion 5.x to Phase 5: the two-window reel produced by a three-window run that
   drops one is byte-identical to the reel of those same two windows named alone. The parts are
   short, so this is one extra render pass, not a new fixture.
-- **Decision**: PENDING
+- **Decision**: FIXED — Phase 5 criterion 5.10: the two-window reel from a three-window run is byte-identical to the reel of those two windows named alone.
 
 ### F4 — Criterion 3.6 (`check_follow` on the route to every render) has no mechanism
 
@@ -158,7 +158,7 @@ about the edges of that carry-over, not about the route.
   - Tradeoff: Pins text, not behaviour; rots on any rename.
   - Confidence: LOW — this project's tests pin behaviour everywhere else.
   - Blind spot: Would pass if the call existed on a branch the render never takes.
-- **Decision**: PENDING
+- **Decision**: FIXED via Fix A — Phase 3 #1 names `test_render_is_never_reached_when_check_follow_fails` and takes the stronger assertion too (the render receives the geometry object the check was given); criterion 3.6 is now that test.
 
 ### F5 — The shell-level "source is the output" guard loses its subject, and the plan does not move it
 
@@ -185,7 +185,7 @@ about the edges of that carry-over, not about the route.
   - Confidence: HIGH — the guard and its test are both at the named lines.
   - Blind spot: The tracking file is protected only by `cli._path_problem`; that is already true
     today and this slice does not change it.
-- **Decision**: PENDING
+- **Decision**: FIXED — Phase 2 #3 states the join passes the recording as `_publishing`'s `source` (criterion 2.11), and `test_source_named_as_the_partial_file_survives` moves to the join in Phase 3 #4.
 
 ### F6 — Two stale "10%" figures survive the cost-model recalibration
 
@@ -204,7 +204,7 @@ about the edges of that carry-over, not about the route.
   (see Performance Considerations)". At `:121` keep the decision but rest it on what still holds:
   the guardrail is met at every measured shape, so the lever is recorded, not pulled — and name the
   proportion as 20%, not 10%.
-- **Decision**: PENDING
+- **Decision**: FIXED — both passages qualified: `:46` now says 10% at 60 s windows and 20% at the product's shape, `:121` rests the decision on the guardrail holding at every measured shape.
 
 ### F7 — V2 is not distinguishable by a script, and `error:` on exit 0 contradicts the CLI's own contract
 
@@ -242,7 +242,7 @@ about the edges of that carry-over, not about the route.
     discards a usable reel — the reason it was rejected.
   - Confidence: MEDIUM — technically trivial, but it is a product reversal, not a plan fix.
   - Blind spot: None significant.
-- **Decision**: PENDING
+- **Decision**: FIXED via Fix A — V2 keeps exit 0; the stdout line states the kept count against the asked count (`2 of 3 windows`, criterion 4.9) and Phase 4 amends `cli.py`'s module docstring (criterion 4.13).
 
 ### F8 — Criterion 5.9 puts a ~3.5-minute real render into the suite that runs before every commit
 
@@ -262,7 +262,7 @@ about the edges of that carry-over, not about the route.
   reel for S-06 — one render, done by hand, timed once. If an automated guardrail is wanted, assert a
   concrete bound on the **short** three-window reel instead (e.g. under 3× its own duration), which
   the suite already renders.
-- **Decision**: PENDING
+- **Decision**: FIXED — the wall-clock of the evaluation-window reel moves to Manual (5.16); the automated tier gets a concrete bound on the short three-window reel (5.11).
 
 ### F9 — The run-level branch of the drop decision has no production caller, and criterion 1.9 cannot fail
 
@@ -283,7 +283,7 @@ about the edges of that carry-over, not about the route.
   so V1 has one home — and move the totality check to Phase 3, where it bites: a test that every
   exception class `shell/reel.py` catches maps to a reason, so adding an exception without
   classifying it fails.
-- **Decision**: PENDING
+- **Decision**: FIXED — Phase 4's pre-check asks the predicate what to refuse, the totality check moves to Phase 3 (criterion 3.7) as a test over the exceptions `shell/reel.py` catches, and `FramingError` joins the enumeration.
 
 ### F10 — The part naming scheme inside the temporary directory is unspecified
 
@@ -299,4 +299,4 @@ about the edges of that carry-over, not about the route.
 - **Fix**: State in Phase 3 #2 that parts are named by their **position in the sorted list**
   (`part-000.mkv`, …), which is collision-free for duplicates, independent of the typed text, and
   makes the concat list's own text deterministic.
-- **Decision**: PENDING
+- **Decision**: FIXED — Phase 3 #2: parts are named by their position in the sorted list (`part-000.mkv`, …).

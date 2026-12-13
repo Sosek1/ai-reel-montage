@@ -43,7 +43,8 @@ already keeps.
   (`:90-101`); `duration_time` already prints an exact decimal duration from a frame count.
 - **The tracking read streams per window and stops early**
   (`src/ai_reel_montage/shell/tracking.py:132-172`), so its cost is the window's position in the
-  file — about 0.13 s per match minute. For 3-5 windows it is roughly 10% of the reel's time.
+  file — about 0.13 s per match minute. For 3-5 windows that is about 10% of a reel of 60 s
+  windows and about 20% at the product's shape (see Performance Considerations).
 
 ## Desired End State
 
@@ -117,8 +118,10 @@ Verify with `REEL_REQUIRE_SOURCE=1 uv run pytest` and the manual steps in Phase 
   ball jumps (Open Roadmap Question 6), not reducing the corner tremor (Open Roadmap Question 8).
 - Not extending the evaluation set. It stays at the two named windows; the tests get a third short
   window purely so that dropping one still leaves a seam.
-- Not changing `load_ball_track` to a single pass over the tracking file. Research measured the
-  reads at about 10% of the reels in scope; the lever is recorded, not pulled.
+- Not changing `load_ball_track` to a single pass over the tracking file. The guardrail is met at
+  every measured shape — the reads are about 20% of the run at the product's shape, not the 10% the
+  60 s development windows showed (Performance Considerations) — so the lever is recorded, not
+  pulled.
 - Not merging overlapping or touching windows, and not enforcing the PRD's 3-5 count on the input.
 - Not judging watchability. That is S-06.
 
@@ -231,10 +234,13 @@ join against.
 classes do not carry it and this slice's behaviour turns on it.
 
 **Contract**: An enumeration of the reasons a window can fail — malformed or out-of-range window,
+an unusable crop (`FramingError`, mapped to exit 2 today at `src/ai_reel_montage/cli.py:173`),
 tracking read failure, camera-path failure, render failure — and a predicate saying whether a reason
-drops only its window or refuses the whole run, encoding settled decision V1. The enumeration is the
-vocabulary; mapping an exception to one of its members belongs in `shell` (Phase 3) and is not part
-of this module.
+drops only its window or refuses the whole run, encoding settled decision V1. The predicate is not
+decoration: Phase 4's pre-check asks it whether to refuse the run, so V1 has exactly one home and
+the run-level branch has a production caller. The enumeration is the vocabulary; mapping an
+exception to one of its members belongs in `shell` (Phase 3), and the check that the mapping is
+total belongs there too, where it can go red.
 
 ### Success Criteria:
 
@@ -249,7 +255,8 @@ of this module.
   as a sorted one
 - Overlapping, touching and repeated windows all survive the ordering unchanged in count
 - The reel's frame total equals the sum of its windows' frames, including when windows overlap
-- Every failure reason is classified as window-level or run-level, with no reason unclassified
+- The predicate classifies every member of the enumeration, and the run-level set is exactly V1's:
+  a malformed window, a reversed or empty window, a window outside the recording, an unusable crop
 
 ---
 
@@ -257,6 +264,14 @@ of this module.
 
 **Route: `/10x-tdd`.** The command and list builders are deterministic text functions written
 test-first; the join is then proved against ffmpeg in the integration tier.
+
+**This phase is purely additive.** It adds the part render, the list builder and the join *next to*
+today's `render_clip`, and changes no call site: `cli.py`, `tests/unit/test_cli.py` and
+`tests/unit/test_render_guard.py` are untouched here. That is what lets the phase be committed on
+green on its own — `cli.py:35` imports `render_clip` and `tests/integration/test_video.py:90`
+asserts the output's audio is AAC, so renaming it here would redden the whole suite a phase before
+anything can consume the replacement. Phase 3 switches the CLI over and retires the old function
+together with its tests.
 
 ### Overview
 
@@ -277,10 +292,11 @@ MP4 with AAC — so that the join can copy the video and encode the sound exactl
 encode, the `sendcmd` filter chain, the `-ss` trim, `-threads 1` and `-bitexact` are unchanged; only
 the container and the audio codec move.
 
-**Contract**: `render_clip` becomes `render_part` with the same arguments, writing a Matroska part
-at the given path through the existing `_publishing` and `_command_file` context managers. Its
-output is no longer a deliverable; the MP4/AAC profile lives in the join. The frame-count check and
-the silent-stderr rule apply to each part exactly as they do today.
+**Contract**: `render_part` is added with `render_clip`'s arguments, writing a Matroska part at the
+given path through the existing `_publishing` and `_command_file` context managers. Its output is
+not a deliverable; the MP4/AAC profile lives in the join. The frame-count check and the
+silent-stderr rule apply to each part exactly as they do to a clip today. `render_clip` stays as it
+is until Phase 3 deletes it.
 
 #### 2. The concat list
 
@@ -303,12 +319,18 @@ ffmpeg.
 **Intent**: Turn the parts into the reel in one stream-copying pass with one audio encode, published
 atomically against the expected total frame count.
 
-**Contract**: A function taking the parts with their frame counts, the frame rate, the output path
-and the expected frame total; it writes the list to a temporary file, runs ffmpeg with the concat
-demuxer (`-safe 0`), the video copied, audio encoded to AAC at the engine's existing bitrate,
-`-bitexact`, MP4 output, at `-v error` and under `_run(silent=True)`, all inside `_publishing` so
-the reel appears at the output path only once its frame count matches. The list file is removed
-whatever happens.
+**Contract**: A function taking the recording, the parts with their frame counts, the frame rate,
+the output path and the expected frame total; it writes the list to a temporary file, runs ffmpeg
+with the concat demuxer (`-safe 0`), the video copied, audio encoded to AAC at the engine's existing
+bitrate, `-bitexact`, MP4 output, at `-v error` and under `_run(silent=True)`, all inside
+`_publishing` so the reel appears at the output path only once its frame count matches. The list
+file is removed whatever happens.
+
+The **recording** is what the join passes as `_publishing`'s `source`. That argument is not
+bookkeeping: it is the shell's own refusal to render when the source is the output or its partial
+file (`src/ai_reel_montage/shell/video.py:143-146`), deliberately duplicating `cli._path_problem`.
+Once the per-window render writes into a temporary directory, its copy of that guard can never fire
+for anything the user owns, so the deliverable's guard has to live here or nowhere.
 
 ### Success Criteria:
 
@@ -322,9 +344,14 @@ whatever happens.
   from the frame counts, not from the files
 - The join command copies the video stream and encodes audio exactly once
 - Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
-- A part renders as Matroska with PCM audio and the frame count the window asks for
+- A part renders as Matroska with PCM audio and the frame count the window asks for, counted with
+  `_count_frames` (ffprobe `-count_frames`) and not with `probe_source`, which reads `nb_frames` —
+  a field Matroska does not reliably carry
 - A join of two parts yields their frame totals summed, at a constant frame step
 - A join whose parts do not add up to the expected total leaves no output file
+- The join refuses to run when the recording is the output or its partial file
+- The phase is additive: `cli.py`, `tests/unit/test_cli.py` and `tests/unit/test_render_guard.py`
+  are unchanged and `render_clip` still works
 
 ---
 
@@ -355,8 +382,18 @@ source text, the tracking file and the destination part path, returning a result
 rendered part (with its frame count and the summary line, including whether the tracking file
 reaches the window — settled decision V4) or a drop carrying the window's text, the typed reason
 from Phase 1 and the message. `TrackingError`, `CameraPathError` and `VideoError` are caught here
-and mapped to reasons; nothing else is swallowed. `check_follow` stays on the route to the render,
-and the render only ever sees a geometry that passed it in x and y (S-02 review F4).
+and mapped to reasons; nothing else is swallowed, and a test over the caught set keeps the mapping
+total, so an exception added later without a reason fails rather than escaping.
+
+`check_follow` stays on the route to the render, and the render only ever sees a geometry that
+passed it in x and y (S-02 review F4). That is the one invariant this slice can lose by accident,
+because the sequence changes file here and nothing pins it today — `check_follow` appears in the
+tests only as the function under test. So it gets its own test rather than a claim:
+`test_render_is_never_reached_when_check_follow_fails` monkeypatches the render, feeds a geometry
+whose ball leaves the crop, and asserts the render was never called and the window came back as a
+camera-path drop. A second assertion in the passing case pins the stronger property the drop test
+cannot see: the `RenderWindows` handed to the render is the same object `check_follow` was given,
+not a geometry rebuilt after the check.
 
 #### 2. The reel
 
@@ -368,8 +405,11 @@ holds and what it lost — without the outcome depending on which windows were a
 **Contract**: A function taking the recording, the ordered windows, the tracking file and the
 output path, returning a result that names the windows in the reel, in order, and the drops with
 their reasons. Parts are rendered into a temporary directory that is removed on every path through
-the function; the join is called with the surviving parts in the same order and the expected frame
-total from Phase 1. With no survivor, nothing is written and no join runs, so an existing output
+the function, each named by its **position in the sorted list** (`part-000.mkv`, `part-001.mkv`, …):
+that is collision-free when V5's repeated windows give two entries the same text or the same frame
+range, and it keeps the concat list's text — the artefact byte identity runs through — independent
+of how the user typed the window. The join is called with the surviving parts in the same order and
+the expected frame total from Phase 1. With no survivor, nothing is written and no join runs, so an existing output
 file is untouched (settled decision V3).
 
 #### 3. The CLI gives up the sequence
@@ -384,6 +424,23 @@ to the reel function and keeps only the exit-code mapping and the printed text. 
 `_path_problem` stay where they are and keep protecting both inputs from the output and its partial
 file.
 
+#### 4. The old render and its tests retire
+
+**Files**: `src/ai_reel_montage/shell/video.py`, `tests/integration/test_video.py`,
+`tests/unit/test_render_guard.py`, `tests/unit/test_cli.py`
+
+**Intent**: Delete `render_clip` in the same commit that removes its last caller, and move the
+guarantees it carries onto the two functions that now carry them — so the tests travel with the
+code they pin instead of trailing two phases behind it.
+
+**Contract**: `render_clip` goes. The tests asserting the atomic publish, the frame count and the
+silent-stderr rule follow the **part**;
+`test_failed_render_leaves_existing_output_untouched` (`tests/integration/test_video.py:142`) and
+`test_source_named_as_the_partial_file_survives` (`:151`) follow the **join**, keeping their names
+and their assertions, now against the reel's output path. `tests/unit/test_render_guard.py` moves to
+`render_part`, and the `monkeypatch.setattr(cli, "render_clip", …)` seam in
+`tests/unit/test_cli.py:67` moves to the reel function the CLI now calls.
+
 ### Success Criteria:
 
 #### Automated Verification:
@@ -393,7 +450,13 @@ file.
 - Linting passes: `uv run ruff check`
 - Formatting is clean: `uv run ruff format --check src tests`
 - `cli.py` holds no montage logic: no tracking read, no camera path, no geometry, no render call
-- `check_follow` is still called on the route to every render
+- `test_render_is_never_reached_when_check_follow_fails` passes: a geometry failing `check_follow`
+  never reaches the render and comes back as a camera-path drop, and in the passing case the render
+  receives the geometry object the check was given
+- Every exception class caught in `shell/reel.py` maps to a failure reason; one added without a
+  reason fails the test
+- `render_clip` no longer exists and nothing imports it; its guarantees are pinned against
+  `render_part` and the join
 - `core/` imports neither `shell` nor `cli`
 - The temporary parts directory does not exist after a run, whether it succeeded or failed
 - A run where every window drops writes no file and leaves an existing output untouched
@@ -422,8 +485,9 @@ rather than in the order typed.
 
 **Contract**: The "may be given only once" usage error is removed; `--window` already appends. All
 windows are parsed and range-checked against the recording before anything is rendered, and the
-list is ordered by the Phase 1 function. Any count from one upwards is accepted (settled decision
-V5).
+list is ordered by the Phase 1 function. What the pre-check refuses is decided by asking Phase 1's
+predicate, not by listing the exception types a second time here — V1 is written down once. Any
+count from one upwards is accepted (settled decision V5).
 
 #### 2. The exit-code and message contract
 
@@ -439,6 +503,16 @@ reason, and a stdout line naming the windows the reel holds in order with the re
 duration (V2). A run that reaches the per-window stage and loses every window exits 1 and writes
 nothing (V3). Run-level failures — missing input, unusable output path, probe failure — keep today's
 codes and messages.
+
+Two consequences of V2 are handled here rather than left implicit. First, **exit 0 cannot tell a
+complete reel from a subset**, so the stdout success line states the count it holds against the
+count asked for — `2 of 3 windows` — and a caller reads one number instead of parsing stderr. The
+existing phrases of that line stay contiguous, because `tests/integration/test_cli_e2e.py` asserts
+them with `in out`; the new clause goes where it breaks none of them. Second, **`error: ...` lines
+now accompany an exit-0 run**, which `cli.py`'s module docstring currently denies ("Engine errors
+are returned by `main` as an exit code with one `error: ...` line on stderr"); the docstring is
+amended in this phase, in the same breath as Phase 3's claim that `cli.py` is what its docstring
+says it is.
 
 #### 3. The summary line per window
 
@@ -466,12 +540,14 @@ decision V4).
 - A malformed window among valid ones exits 2 and renders nothing
 - A window outside the recording among valid ones exits 2 and renders nothing
 - A reel built from a subset exits 0, names the dropped window on stderr and the kept windows on
-  stdout in order
+  stdout in order, and states the kept count against the asked count (`2 of 3 windows`)
 - A run that loses every window exits 1 and writes no file
 - The summary says so when the tracking file does not reach a window, and says nothing new when it
   does
 - `tests/integration/test_cli_e2e.py:51-60` still passes unchanged: a window inside a run without a
   ball still renders
+- `cli.py`'s module docstring describes the exit-0 run that prints `error: ...` lines for dropped
+  windows
 
 ---
 
@@ -501,23 +577,32 @@ what it is for.
 three short windows typed out of order produce one reel in match order with the summed frame count;
 a second run of the same command gives byte-identical output; the seam assertions research showed to
 be cheap (frame total, constant frame step, each window's audio starting on the sample of its first
-video frame); and one window made unreadable while the others survive. The cheap, deterministic ways
-to make a window unreadable that research exercised: a window past the end of the recording (0.5 s),
-a small tracking file with one record removed, and a bounded stream-copy of the recording with a
-zeroed stretch for the render failure.
+video frame); one window made unreadable while the others survive; and the subset reel's byte
+identity (below).
 
-#### 2. Existing render tests follow the part
+**How a window is made unreadable, under V1.** Research's list of cheap recipes was written before
+V1 was settled and two of its three entries no longer do what this case needs, so they are named
+exactly here:
 
-**File**: `tests/integration/test_video.py`
+- **Primary — a render failure under the third window.** A bounded stream-copy of the recording
+  with a stretch zeroed inside the third window's range: ffmpeg exits 0 and writes the full frame
+  count, and only `_run(silent=True)` catches it (research finding 10). This is the one clean
+  single-window drop, and it is what criterion 5.8 is about.
+- **Second — a tracking record removed after the second window's range**, with the expectation
+  written into the test that it takes the **tail**, not one window: a read that starts at the top
+  and stops early fails every window whose read reaches the defect (research finding 11). Placing
+  the defect past the second window is what makes the dropped set a known one.
+- **Not here — a window past the end of the recording.** Under V1 that refuses the whole run at the
+  pre-check with exit 2 and renders nothing; it is Phase 4's criterion 4.8, not a dropped window.
 
-**Intent**: Keep the guarantees the per-window render already has, now that its output is a part.
+**The subset reel's byte identity.** It is the slice's one inference rather than a measurement:
+research derived it from a part's bytes depending only on its window and the join's bytes depending
+only on the list of parts, but never ran the subset case twice. Constraint 6 in `change.md` — the
+result must not depend on whether a failed window was ever attempted — is met only if it holds, so
+the test compares the two-window reel that falls out of the three-window run against the reel of
+those same two windows named alone, byte for byte.
 
-**Contract**: The tests asserting the atomic publish, the frame count and the silent-stderr rule
-move to the part render and keep their meaning;
-`test_failed_render_leaves_existing_output_untouched` keeps its name and its assertion, now against
-the reel's output path.
-
-#### 3. The README names the reel
+#### 2. The README names the reel
 
 **File**: `README.md`
 
@@ -542,8 +627,13 @@ per run" sentence goes.
 - Two runs of the same three-window command give byte-identical output
 - The seam holds: constant frame step across the whole reel and each window's audio starting on its
   first video frame
-- A three-window run with one unreadable window writes a two-window reel and names the dropped one
-- The reel's wall-clock stays in minutes for the two evaluation windows
+- A three-window run whose third window fails to render writes a two-window reel and names the
+  dropped one
+- A tracking record removed after the second window drops the tail, not one window, and the reel
+  holds what is left
+- The two-window reel that falls out of that run is byte-identical to the reel of those same two
+  windows named alone
+- The short three-window reel renders in under three times its own duration
 - No test reads `transfer-*/` outside the integration tier
 
 #### Manual Verification:
@@ -551,7 +641,9 @@ per run" sentence goes.
 - The three-window reel plays end to end in a normal player, vertical, with no bars
 - The windows appear in match order and each is trimmed to its boundaries
 - The cuts are hard and the picture does not glitch at a seam
-- The reel from the two evaluation windows is what S-06 will be given
+- The reel from the two evaluation windows is what S-06 will be given, and its wall-clock is in
+  minutes — timed by hand on this one render, because at 60 s a window it costs about three and a
+  half minutes and `CLAUDE.md` runs the automated suite before every commit
 
 **Implementation Note**: After this phase's automated verification passes, pause for the human to
 confirm the manual steps before the slice is called done. The verdict on whether the reel is worth
@@ -570,7 +662,9 @@ posting is **not** asked here — that is S-06.
   decimals, quoting of part paths.
 - The join command: video copied, audio encoded once, `-bitexact`, `-v error`, `-safe 0`.
 - The CLI contract: several windows, order independence, the three exit codes, the stdout and stderr
-  lines, the tracking-coverage statement.
+  lines including the kept-against-asked count, the tracking-coverage statement.
+- The per-window sequence: a geometry failing `check_follow` never reaches the render; every
+  exception the shell catches maps to a failure reason.
 
 ### Integration Tests:
 
@@ -578,7 +672,10 @@ posting is **not** asked here — that is S-06.
 - A join of two parts: summed frames, constant step; a join that does not add up leaves no file.
 - The three-window reel on the recording: match order, summed frames, byte identity on a re-run,
   seam assertions.
-- One unreadable window among three: a two-window reel, the dropped one named, exit 0.
+- One unreadable window among three (a render failure under the third): a two-window reel, the
+  dropped one named, exit 0 — and that reel byte-identical to the one built from those two windows
+  named alone.
+- A tracking defect after the second window: the tail drops, not one window.
 - Every window unreadable: no file, an existing output untouched, exit 1.
 
 ### Manual Testing Steps:
@@ -656,7 +753,7 @@ simply not byte-comparable with clips rendered after it.
 - [ ] 1.6 Windows given out of order come back in match order, and a shuffled input gives the same sequence as a sorted one
 - [ ] 1.7 Overlapping, touching and repeated windows all survive the ordering unchanged in count
 - [ ] 1.8 The reel's frame total equals the sum of its windows' frames, including when windows overlap
-- [ ] 1.9 Every failure reason is classified as window-level or run-level, with no reason unclassified
+- [ ] 1.9 The predicate classifies every member of the enumeration, and the run-level set is exactly V1's: a malformed window, a reversed or empty window, a window outside the recording, an unusable crop
 
 ### Phase 2: Shell — the part format and the concat join
 
@@ -669,9 +766,11 @@ simply not byte-comparable with clips rendered after it.
 - [ ] 2.5 The concat list text carries one `file` line and one `duration` per part, and the durations come from the frame counts, not from the files
 - [ ] 2.6 The join command copies the video stream and encodes audio exactly once
 - [ ] 2.7 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
-- [ ] 2.8 A part renders as Matroska with PCM audio and the frame count the window asks for
+- [ ] 2.8 A part renders as Matroska with PCM audio and the frame count the window asks for, counted with `_count_frames` (ffprobe `-count_frames`) and not with `probe_source`, which reads `nb_frames` — a field Matroska does not reliably carry
 - [ ] 2.9 A join of two parts yields their frame totals summed, at a constant frame step
 - [ ] 2.10 A join whose parts do not add up to the expected total leaves no output file
+- [ ] 2.11 The join refuses to run when the recording is the output or its partial file
+- [ ] 2.12 The phase is additive: `cli.py`, `tests/unit/test_cli.py` and `tests/unit/test_render_guard.py` are unchanged and `render_clip` still works
 
 ### Phase 3: F5 — the per-window sequence leaves the CLI, and the reel is orchestrated
 
@@ -682,10 +781,12 @@ simply not byte-comparable with clips rendered after it.
 - [ ] 3.3 Linting passes: `uv run ruff check`
 - [ ] 3.4 Formatting is clean: `uv run ruff format --check src tests`
 - [ ] 3.5 `cli.py` holds no montage logic: no tracking read, no camera path, no geometry, no render call
-- [ ] 3.6 `check_follow` is still called on the route to every render
-- [ ] 3.7 `core/` imports neither `shell` nor `cli`
-- [ ] 3.8 The temporary parts directory does not exist after a run, whether it succeeded or failed
-- [ ] 3.9 A run where every window drops writes no file and leaves an existing output untouched
+- [ ] 3.6 `test_render_is_never_reached_when_check_follow_fails` passes: a geometry failing `check_follow` never reaches the render and comes back as a camera-path drop, and in the passing case the render receives the geometry object the check was given
+- [ ] 3.7 Every exception class caught in `shell/reel.py` maps to a failure reason; one added without a reason fails the test
+- [ ] 3.8 `render_clip` no longer exists and nothing imports it; its guarantees are pinned against `render_part` and the join
+- [ ] 3.9 `core/` imports neither `shell` nor `cli`
+- [ ] 3.10 The temporary parts directory does not exist after a run, whether it succeeded or failed
+- [ ] 3.11 A run where every window drops writes no file and leaves an existing output untouched
 
 ### Phase 4: The CLI contract — several windows, exit codes, messages
 
@@ -699,10 +800,11 @@ simply not byte-comparable with clips rendered after it.
 - [ ] 4.6 Windows typed out of order produce the same reel as windows typed in order
 - [ ] 4.7 A malformed window among valid ones exits 2 and renders nothing
 - [ ] 4.8 A window outside the recording among valid ones exits 2 and renders nothing
-- [ ] 4.9 A reel built from a subset exits 0, names the dropped window on stderr and the kept windows on stdout in order
+- [ ] 4.9 A reel built from a subset exits 0, names the dropped window on stderr and the kept windows on stdout in order, and states the kept count against the asked count (`2 of 3 windows`)
 - [ ] 4.10 A run that loses every window exits 1 and writes no file
 - [ ] 4.11 The summary says so when the tracking file does not reach a window, and says nothing new when it does
 - [ ] 4.12 `tests/integration/test_cli_e2e.py:51-60` still passes unchanged: a window inside a run without a ball still renders
+- [ ] 4.13 `cli.py`'s module docstring describes the exit-0 run that prints `error: ...` lines for dropped windows
 
 ### Phase 5: The reel on real material — three windows, determinism, seam, a dropped window
 
@@ -715,13 +817,15 @@ simply not byte-comparable with clips rendered after it.
 - [ ] 5.5 A three-window reel renders, with the frame count equal to the sum of its windows
 - [ ] 5.6 Two runs of the same three-window command give byte-identical output
 - [ ] 5.7 The seam holds: constant frame step across the whole reel and each window's audio starting on its first video frame
-- [ ] 5.8 A three-window run with one unreadable window writes a two-window reel and names the dropped one
-- [ ] 5.9 The reel's wall-clock stays in minutes for the two evaluation windows
-- [ ] 5.10 No test reads `transfer-*/` outside the integration tier
+- [ ] 5.8 A three-window run whose third window fails to render writes a two-window reel and names the dropped one
+- [ ] 5.9 A tracking record removed after the second window drops the tail, not one window, and the reel holds what is left
+- [ ] 5.10 The two-window reel that falls out of that run is byte-identical to the reel of those same two windows named alone
+- [ ] 5.11 The short three-window reel renders in under three times its own duration
+- [ ] 5.12 No test reads `transfer-*/` outside the integration tier
 
 #### Manual
 
-- [ ] 5.11 The three-window reel plays end to end in a normal player, vertical, with no bars
-- [ ] 5.12 The windows appear in match order and each is trimmed to its boundaries
-- [ ] 5.13 The cuts are hard and the picture does not glitch at a seam
-- [ ] 5.14 The reel from the two evaluation windows is what S-06 will be given
+- [ ] 5.13 The three-window reel plays end to end in a normal player, vertical, with no bars
+- [ ] 5.14 The windows appear in match order and each is trimmed to its boundaries
+- [ ] 5.15 The cuts are hard and the picture does not glitch at a seam
+- [ ] 5.16 The reel from the two evaluation windows is what S-06 will be given, and its wall-clock is in minutes — timed by hand on this one render, because at 60 s a window it costs about three and a half minutes and `CLAUDE.md` runs the automated suite before every commit
