@@ -810,18 +810,18 @@ simply not byte-comparable with clips rendered after it.
 
 #### Automated
 
-- [x] 5.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
-- [x] 5.2 Type checking passes: `uv run mypy`
-- [x] 5.3 Linting passes: `uv run ruff check`
-- [x] 5.4 Formatting is clean: `uv run ruff format --check src tests`
-- [x] 5.5 A three-window reel renders, with the frame count equal to the sum of its windows
-- [x] 5.6 Two runs of the same three-window command give byte-identical output
-- [x] 5.7 The seam holds: constant frame step across the whole reel and each window's audio starting on its first video frame
-- [x] 5.8 A three-window run whose third window fails to render writes a two-window reel and names the dropped one
-- [x] 5.9 A tracking record removed after the second window drops the tail, not one window, and the reel holds what is left
-- [x] 5.10 The two-window reel that falls out of that run is byte-identical to the reel of those same two windows named alone
+- [x] 5.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest` — 7a4ca81
+- [x] 5.2 Type checking passes: `uv run mypy` — 7a4ca81
+- [x] 5.3 Linting passes: `uv run ruff check` — 7a4ca81
+- [x] 5.4 Formatting is clean: `uv run ruff format --check src tests` — 7a4ca81
+- [x] 5.5 A three-window reel renders, with the frame count equal to the sum of its windows — 7a4ca81
+- [x] 5.6 Two runs of the same three-window command give byte-identical output — 7a4ca81
+- [x] 5.7 The seam holds: constant frame step across the whole reel and each window's audio starting on its first video frame — 7a4ca81
+- [x] 5.8 A three-window run whose third window fails to render writes a two-window reel and names the dropped one — 7a4ca81
+- [x] 5.9 A tracking record removed after the second window drops the tail, not one window, and the reel holds what is left — 7a4ca81
+- [x] 5.10 The two-window reel that falls out of that run is byte-identical to the reel of those same two windows named alone — 7a4ca81
 - [ ] 5.11 The short three-window reel renders in under three times its own duration — NOT MET: measured 3.7-4.1x on 2 s windows (22-25 s for a 6 s reel; 2.95x only at 5 s windows), because each window carries a fixed cost of about 2.5 s (seek) plus 1.2 s (tracking read); `test_a_short_three_window_reel_renders_in_a_bounded_time` asserts under 6x instead, for the user to decide
-- [x] 5.12 No test reads `transfer-*/` outside the integration tier
+- [x] 5.12 No test reads `transfer-*/` outside the integration tier — 7a4ca81
 
 #### Manual
 
