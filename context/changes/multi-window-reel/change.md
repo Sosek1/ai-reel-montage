@@ -1,9 +1,9 @@
 ---
 change_id: multi-window-reel
 title: Multi-window reel
-status: preparing
+status: planned
 created: 2026-12-12
-updated: 2026-12-12
+updated: 2026-12-13
 archived_at: null
 ---
 

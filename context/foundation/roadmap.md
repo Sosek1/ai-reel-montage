@@ -3,7 +3,7 @@ project: "AI Reel Montage"
 version: 5
 status: draft
 created: 2026-11-21
-updated: 2026-12-12
+updated: 2026-12-13
 prd_version: 1
 main_goal: speed
 top_blocker: decisions
@@ -45,7 +45,7 @@ Lower-league footballers need reels for their own profiles, especially around tr
 | S-02 | ball-following-crop        | get a clip whose crop follows the ball from the tracking data                     | S-01                                           | FR-001, FR-002, FR-005, US-01 | done     |
 | S-03 | smooth-camera-path         | get a clip whose frame moves like deliberate camera work, not a jittery follow    | S-02, evaluation windows (named, see `## Evaluation set`)     | FR-002, FR-005, US-01      | done |
 | S-04 | adaptive-zoom              | get a clip whose zoom breathes with the play: tighter where the camera operator tightens, wide where the ball travels (outcome revised 2026-12-12, see the slice) | S-03                                           | FR-005, US-01              | done |
-| S-05 | multi-window-reel          | name 3–5 windows and get one chronological, hard-cut reel, identical on re-runs   | S-02, evaluation windows (named, see `## Evaluation set`)     | FR-004, FR-006, FR-007, US-01 | proposed |
+| S-05 | multi-window-reel          | name 3–5 windows and get one chronological, hard-cut reel, identical on re-runs   | S-02, evaluation windows (named, see `## Evaluation set`)     | FR-004, FR-006, FR-007, US-01 | planning |
 | S-06 | evaluation-set-verdict     | watch reels from the named evaluation windows and record a yes/no "would I post"  | S-04, S-05, evaluation windows (named, see `## Evaluation set`) | US-01                    | proposed |
 
 ## Baseline
@@ -138,7 +138,7 @@ None. Every technical element is introduced inside the first slice that needs it
   - F5: move the read → path → check → verdict sequence out of `cli.py` (`cli._follow`) into a shell-level function run once per window; `cli.py` only formats the result. `FollowCheck.passed` already holds the pass rule.
   - F6: the crop expression and `sendcmd`. The flat-sum expression costs about 9.6 characters per output frame, is refused above 100 000 characters and is evaluated term by term per frame. One ffmpeg run per window keeps it at window size with no change. If one run must carry several windows, the cheapest option is the same expression read from a file (`-/filter:v`); `sendcmd` is helped by `CropPath` crossing the boundary as data and `crop_filter` building the text in one place, and hindered by `crop_filter` returning one self-contained string that three tests pin, the script being a second temporary file while `_publishing` cleans up one, the size guard being in characters, `_raw_frames` in the pixel test taking filter text only, and change times needing exact frame times that nothing formats yet.
 - **Risk:** Mostly plumbing, so deliberately small; sequenced against S-02 rather than the finished camera so the assembly, determinism and render-time guardrails are proven early on whatever path the engine currently has, and S-03/S-04 improve the clips inside it without touching assembly. A window that fails yields a reel from the remaining windows plus a message naming it, never an empty result.
-- **Status:** proposed
+- **Status:** planning
 
 ### S-06: Evaluation-set verdict
 
