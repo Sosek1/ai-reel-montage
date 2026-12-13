@@ -1,6 +1,7 @@
 """Integration tests on 2 s windows of the real AV1 recording."""
 
 import hashlib
+import itertools
 import json
 import subprocess
 from fractions import Fraction
@@ -22,8 +23,11 @@ from ai_reel_montage.shell.tracking import load_ball_track
 from ai_reel_montage.shell.video import (
     SourceInfo,
     VideoError,
+    _count_frames,
+    join_parts,
     probe_source,
     render_clip,
+    render_part,
 )
 
 pytestmark = pytest.mark.integration
@@ -253,3 +257,92 @@ def test_rendered_bar_sits_where_the_geometry_says(tmp_path: Path) -> None:
         assert got[k] == pytest.approx(expected[k], abs=0.5), f"frame {k}"
     # The commanded changes land on their frames, not one later or earlier.
     assert abs(got[9] - expected[10]) > 40 and abs(got[24] - expected[25]) > 40
+
+
+def _part(source: Path, start: int, n: int, output: Path) -> FrameRange:
+    frames = FrameRange(start, n)
+    render_part(source, frames, FPS, centre_crop(1920, 1080), output)
+    return frames
+
+
+def test_part_is_matroska_with_pcm_audio_and_the_requested_frames(
+    source_video: Path, tmp_path: Path
+) -> None:
+    part = tmp_path / "p0.mkv"
+    _part(source_video, 30_239, 100, part)
+    assert _count_frames(part) == 100
+    audio = _ffprobe(part, "stream=codec_name", "a:0")
+    assert audio["codec_name"] == "pcm_s16le"
+    fmt = subprocess.run(
+        [
+            *["ffprobe", "-v", "error", "-show_entries", "format=format_name"],
+            *["-of", "csv=p=0", str(part)],
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert "matroska" in fmt
+
+
+def test_join_of_two_parts_sums_frames_at_a_constant_step(
+    source_video: Path, tmp_path: Path
+) -> None:
+    a, b, out = tmp_path / "a.mkv", tmp_path / "b.mkv", tmp_path / "reel.mp4"
+    _part(source_video, 30_239, 100, a)
+    _part(source_video, 60_000, 75, b)
+    join_parts(source_video, [(a, 100), (b, 75)], FPS, out, 175)
+    v = _video(out)
+    assert v["nb_read_frames"] == "175"
+    assert Fraction(v["r_frame_rate"]) == 50
+    assert (int(v["width"]), int(v["height"])) == (1080, 1920)
+    assert v["codec_name"] == "h264"
+    audio = _ffprobe(out, "stream=codec_name", "a:0")
+    assert audio["codec_name"] == "aac"
+    pts = subprocess.run(
+        [
+            *["ffprobe", "-v", "error", "-select_streams", "v:0"],
+            *["-show_entries", "packet=pts", "-of", "csv=p=0", str(out)],
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    ordered = sorted(int(p) for p in pts)
+    steps = {b - a for a, b in itertools.pairwise(ordered)}
+    assert len(steps) == 1
+
+
+def test_join_is_byte_identical_twice(source_video: Path, tmp_path: Path) -> None:
+    a, b = tmp_path / "a.mkv", tmp_path / "b.mkv"
+    _part(source_video, 30_239, 100, a)
+    _part(source_video, 60_000, 75, b)
+    one, two = tmp_path / "one.mp4", tmp_path / "two.mp4"
+    join_parts(source_video, [(a, 100), (b, 75)], FPS, one, 175)
+    join_parts(source_video, [(a, 100), (b, 75)], FPS, two, 175)
+    assert _sha(one) == _sha(two)
+
+
+def test_join_with_a_wrong_expected_total_leaves_no_output(
+    source_video: Path, tmp_path: Path
+) -> None:
+    a, b, out = tmp_path / "a.mkv", tmp_path / "b.mkv", tmp_path / "reel.mp4"
+    _part(source_video, 30_239, 100, a)
+    _part(source_video, 60_000, 75, b)
+    with pytest.raises(VideoError, match="produced 175 frames instead of 200"):
+        join_parts(source_video, [(a, 100), (b, 75)], FPS, out, 200)
+    assert not out.exists()
+    assert not out.with_name("reel.mp4.partial").exists()
+
+
+def test_join_refuses_when_the_recording_is_the_output_or_its_partial(tmp_path: Path) -> None:
+    recording = tmp_path / "reel.mp4.partial"
+    recording.write_bytes(b"RECORDING")
+    with pytest.raises(VideoError, match="refusing to render"):
+        join_parts(recording, [(tmp_path / "a.mkv", 10)], FPS, tmp_path / "reel.mp4", 10)
+    assert recording.read_bytes() == b"RECORDING"
+    same = tmp_path / "same.mp4"
+    same.write_bytes(b"RECORDING")
+    with pytest.raises(VideoError, match="refusing to render"):
+        join_parts(same, [(tmp_path / "a.mkv", 10)], FPS, same, 10)
+    assert same.read_bytes() == b"RECORDING"

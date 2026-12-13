@@ -759,18 +759,18 @@ simply not byte-comparable with clips rendered after it.
 
 #### Automated
 
-- [ ] 2.1 Unit tests pass: `uv run pytest -m "not integration"`
-- [ ] 2.2 Type checking passes: `uv run mypy`
-- [ ] 2.3 Linting passes: `uv run ruff check`
-- [ ] 2.4 Formatting is clean: `uv run ruff format --check src tests`
-- [ ] 2.5 The concat list text carries one `file` line and one `duration` per part, and the durations come from the frame counts, not from the files
-- [ ] 2.6 The join command copies the video stream and encodes audio exactly once
-- [ ] 2.7 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
-- [ ] 2.8 A part renders as Matroska with PCM audio and the frame count the window asks for, counted with `_count_frames` (ffprobe `-count_frames`) and not with `probe_source`, which reads `nb_frames` — a field Matroska does not reliably carry
-- [ ] 2.9 A join of two parts yields their frame totals summed, at a constant frame step
-- [ ] 2.10 A join whose parts do not add up to the expected total leaves no output file
-- [ ] 2.11 The join refuses to run when the recording is the output or its partial file
-- [ ] 2.12 The phase is additive: `cli.py`, `tests/unit/test_cli.py` and `tests/unit/test_render_guard.py` are unchanged and `render_clip` still works
+- [x] 2.1 Unit tests pass: `uv run pytest -m "not integration"`
+- [x] 2.2 Type checking passes: `uv run mypy`
+- [x] 2.3 Linting passes: `uv run ruff check`
+- [x] 2.4 Formatting is clean: `uv run ruff format --check src tests`
+- [x] 2.5 The concat list text carries one `file` line and one `duration` per part, and the durations come from the frame counts, not from the files
+- [x] 2.6 The join command copies the video stream and encodes audio exactly once
+- [x] 2.7 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
+- [x] 2.8 A part renders as Matroska with PCM audio and the frame count the window asks for, counted with `_count_frames` (ffprobe `-count_frames`) and not with `probe_source`, which reads `nb_frames` — a field Matroska does not reliably carry
+- [x] 2.9 A join of two parts yields their frame totals summed, at a constant frame step
+- [x] 2.10 A join whose parts do not add up to the expected total leaves no output file
+- [x] 2.11 The join refuses to run when the recording is the output or its partial file
+- [x] 2.12 The phase is additive: `cli.py`, `tests/unit/test_cli.py` and `tests/unit/test_render_guard.py` are unchanged and `render_clip` still works
 
 ### Phase 3: F5 — the per-window sequence leaves the CLI, and the reel is orchestrated
 

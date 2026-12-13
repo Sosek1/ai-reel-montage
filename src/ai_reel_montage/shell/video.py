@@ -18,7 +18,7 @@ import os
 import re
 import subprocess
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -187,7 +187,11 @@ def _render_command(  # noqa: PLR0913, PLR0917 - one argument per command ingred
     target: Path,
     windows: RenderWindows | None = None,
     command_file: Path | None = None,
+    *,
+    part: bool = False,
 ) -> list[str]:
+    """The ffmpeg argument list; ``part`` swaps the finished MP4/AAC for Matroska/PCM."""
+    audio = ["-c:a", "pcm_s16le"] if part else ["-c:a", "aac", "-b:a", "128k"]
     return [
         "ffmpeg",
         "-nostdin",
@@ -218,13 +222,10 @@ def _render_command(  # noqa: PLR0913, PLR0917 - one argument per command ingred
         "yuv420p",
         "-threads",
         "1",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "128k",
+        *audio,
         "-bitexact",
         "-f",
-        "mp4",
+        "matroska" if part else "mp4",
         str(target),
     ]
 
@@ -272,3 +273,114 @@ def render_clip(  # noqa: PLR0913, PLR0917 - signature fixed by the S-02 plan
         _command_file(windows, fps) as commands,
     ):
         _run(_render_command(source, frames, fps, crop, partial, windows, commands), silent=True)
+
+
+def render_part(  # noqa: PLR0913, PLR0917 - same ingredients as render_clip
+    source: Path,
+    frames: FrameRange,
+    fps: Fraction,
+    crop: CropBox,
+    output: Path,
+    windows: RenderWindows | None = None,
+) -> None:
+    """Render ``frames`` of ``source`` as a Matroska part with PCM audio at ``output``.
+
+    A part is an intermediate, not a deliverable: the video is encoded as ``render_clip`` does, the
+    audio stays PCM so that ``join_parts`` can encode the sound exactly once. The frame count is
+    checked with ffprobe's ``-count_frames`` (Matroska does not reliably carry ``nb_frames``) and
+    ffmpeg writing anything to stderr fails the render.
+    """
+    if windows is None:
+        with _publishing(source, output, frames.n_frames) as partial:
+            _run(_render_command(source, frames, fps, crop, partial, part=True), silent=True)
+        return
+    if len(windows) != frames.n_frames:
+        raise VideoError(f"render geometry has {len(windows)} entries for {frames.n_frames} frames")
+    with (
+        _publishing(source, output, frames.n_frames) as partial,
+        _command_file(windows, fps) as commands,
+    ):
+        _run(
+            _render_command(source, frames, fps, crop, partial, windows, commands, part=True),
+            silent=True,
+        )
+
+
+def _quote_list_path(path: Path) -> str:
+    """A path in the concat demuxer's single-quoted syntax (``'`` becomes ``'\\''``)."""
+    text = str(path)
+    if "\n" in text or "\r" in text:
+        raise VideoError(f"part path {text!r} cannot be written into a concat list")
+    return "'" + text.replace("'", "'\\''") + "'"
+
+
+def concat_list_text(parts: Sequence[tuple[Path, int]], fps: Fraction) -> str:
+    """The concat demuxer's list: a ``file`` line and an explicit ``duration`` per part.
+
+    The durations come from the engine's own frame counts, not from the containers, so the joined
+    timeline is the same whatever a part's container reports.
+    """
+    lines: list[str] = []
+    for path, n_frames in parts:
+        lines.append(f"file {_quote_list_path(path)}")
+        lines.append(f"duration {duration_time(n_frames, fps)}")
+    return "\n".join(lines) + "\n"
+
+
+def _join_command(list_file: Path, target: Path) -> list[str]:
+    return [
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        str(list_file),
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0?",
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-threads",
+        "1",
+        "-bitexact",
+        "-f",
+        "mp4",
+        str(target),
+    ]
+
+
+def join_parts(
+    source: Path,
+    parts: Sequence[tuple[Path, int]],
+    fps: Fraction,
+    output: Path,
+    expected_frames: int,
+) -> None:
+    """Join ``parts`` into the reel at ``output``: video copied, one AAC encode, atomic publish.
+
+    ``source`` is the recording, passed on to ``_publishing`` so that a recording which is the
+    output or its temporary file is refused here, where the deliverable is written. The reel
+    appears only when its frame count equals ``expected_frames``.
+    """
+    with _publishing(source, output, expected_frames) as partial:
+        handle, name = tempfile.mkstemp(prefix="reel-concat-", suffix=".txt")
+        list_file = Path(name)
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8") as stream:
+                stream.write(concat_list_text(parts, fps))
+            _run(_join_command(list_file, partial), silent=True)
+        except OSError as exc:
+            raise VideoError(f"cannot write the concat list: {exc}") from exc
+        finally:
+            with contextlib.suppress(OSError):
+                list_file.unlink(missing_ok=True)
