@@ -776,17 +776,17 @@ simply not byte-comparable with clips rendered after it.
 
 #### Automated
 
-- [ ] 3.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
-- [ ] 3.2 Type checking passes: `uv run mypy`
-- [ ] 3.3 Linting passes: `uv run ruff check`
-- [ ] 3.4 Formatting is clean: `uv run ruff format --check src tests`
-- [ ] 3.5 `cli.py` holds no montage logic: no tracking read, no camera path, no geometry, no render call
-- [ ] 3.6 `test_render_is_never_reached_when_check_follow_fails` passes: a geometry failing `check_follow` never reaches the render and comes back as a camera-path drop, and in the passing case the render receives the geometry object the check was given
-- [ ] 3.7 Every exception class caught in `shell/reel.py` maps to a failure reason; one added without a reason fails the test
-- [ ] 3.8 `render_clip` no longer exists and nothing imports it; its guarantees are pinned against `render_part` and the join
-- [ ] 3.9 `core/` imports neither `shell` nor `cli`
-- [ ] 3.10 The temporary parts directory does not exist after a run, whether it succeeded or failed
-- [ ] 3.11 A run where every window drops writes no file and leaves an existing output untouched
+- [x] 3.1 Full test suite passes with the source required: `REEL_REQUIRE_SOURCE=1 uv run pytest`
+- [x] 3.2 Type checking passes: `uv run mypy`
+- [x] 3.3 Linting passes: `uv run ruff check`
+- [x] 3.4 Formatting is clean: `uv run ruff format --check src tests`
+- [x] 3.5 `cli.py` holds no montage logic: no tracking read, no camera path, no geometry, no render call
+- [x] 3.6 `test_render_is_never_reached_when_check_follow_fails` passes: a geometry failing `check_follow` never reaches the render and comes back as a camera-path drop, and in the passing case the render receives the geometry object the check was given
+- [x] 3.7 Every exception class caught in `shell/reel.py` maps to a failure reason; one added without a reason fails the test
+- [x] 3.8 `render_clip` no longer exists and nothing imports it; its guarantees are pinned against `render_part` and the join
+- [x] 3.9 `core/` imports neither `shell` nor `cli`
+- [x] 3.10 The temporary parts directory does not exist after a run, whether it succeeded or failed
+- [x] 3.11 A run where every window drops writes no file and leaves an existing output untouched
 
 ### Phase 4: The CLI contract — several windows, exit codes, messages
 

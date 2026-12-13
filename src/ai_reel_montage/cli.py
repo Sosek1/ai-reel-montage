@@ -3,8 +3,8 @@
 Two kinds of error are kept apart. Usage errors (a missing, unknown or repeated argument) keep
 argparse's own behaviour: ``parser.error`` prints the usage line and raises ``SystemExit(2)``.
 Engine errors are returned by ``main`` as an exit code with one ``error: ...`` line on stderr:
-2 for a bad input, tracking file, output or window, 1 for a probe, tracking, camera-path or render
-failure.
+2 for a bad input, tracking file, output or window, 1 for a probe, join, or a window that could
+not be read or rendered (the tracking, camera-path and render failures of a window).
 """
 
 from __future__ import annotations
@@ -12,27 +12,14 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
-from fractions import Fraction
 from importlib.metadata import version
 from pathlib import Path
 
-import numpy as np
-
-from ai_reel_montage.core.camera import (
-    OUT_W,
-    CameraPathError,
-    RenderWindows,
-    ball_centre,
-    ball_centre_y,
-    camera_path,
-    check_follow,
-    context_frames,
-    scale_geometry,
-)
-from ai_reel_montage.core.framing import FramingError, centre_crop
-from ai_reel_montage.core.window import FrameRange, WindowError, parse_window, to_frame_range
-from ai_reel_montage.shell.tracking import TrackingError, load_ball_track
-from ai_reel_montage.shell.video import VideoError, partial_path, probe_source, render_clip
+from ai_reel_montage.core.framing import FramingError
+from ai_reel_montage.core.reel import ReelWindow
+from ai_reel_montage.core.window import WindowError, parse_window, to_frame_range
+from ai_reel_montage.shell.reel import make_reel
+from ai_reel_montage.shell.video import VideoError, partial_path, probe_source
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -97,40 +84,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     return _run(args.input, args.window[0], args.output, args.tracking)
 
 
-def _follow(
-    tracking: Path, frames: FrameRange, fps: Fraction, width: int, height: int
-) -> tuple[RenderWindows, str]:
-    """Read the track, build the camera path, its geometry and the check; raises on a miss.
-
-    Order is fixed: read -> path -> geometry -> check; the render only ever sees a geometry that
-    passed the check, in x and y.
-    """
-    track = load_ball_track(tracking, frames, fps, context_frames(fps))
-    path = camera_path(frames, track, width, height, fps)
-    windows = scale_geometry(path, width, height)
-    check = check_follow(
-        windows,
-        path,
-        ball_centre(frames, track),
-        ball_centre_y(frames, track),
-        width,
-        height,
-    )
-    if not check.passed:
-        raise CameraPathError(
-            f"ball outside the crop in {check.tracked - check.inside} of "
-            f"{check.tracked} tracked frames"
-        )
-    # The crop width in source pixels, from the integer window actually rendered.
-    shown = np.round(OUT_W * width / windows.scaled_w)
-    summary = (
-        f"ball inside crop in {check.inside}/{check.tracked} tracked frames, "
-        f"{check.fallback} frames on fallback, "
-        f"width {int(shown.min())}-{int(shown.max())} px (median {int(np.median(shown))})"
-    )
-    return windows, summary
-
-
 def _path_problem(source: Path, output: Path, tracking: Path | None) -> str | None:
     """The first reason the given paths cannot be used, checked before anything is probed."""
     if not _input_exists(source):
@@ -163,17 +116,18 @@ def _run(source: Path, window_text: str, output: Path, tracking: Path | None) ->
         window = parse_window(window_text)
         info = probe_source(source)
         frames = to_frame_range(window, info.fps, info.total_frames)
-        crop = centre_crop(info.width, info.height)
-        windows = None
-        summary = "centre crop"
-        if tracking is not None:
-            windows, summary = _follow(tracking, frames, info.fps, info.width, info.height)
-        render_clip(source, frames, info.fps, crop, output, windows=windows)
+        reel = make_reel(source, info, [ReelWindow(window_text, frames)], tracking, output)
     except (WindowError, FramingError) as exc:
         return _fail(str(exc), 2)
-    except (VideoError, TrackingError, CameraPathError) as exc:
+    except VideoError as exc:
         return _fail(str(exc), 1)
 
+    if not reel.kept:
+        # Every window was dropped: nothing was written.
+        for drop in reel.dropped:
+            _fail(drop.message, 1)
+        return 1
+    (part,) = reel.kept
     seconds = float(frames.n_frames / info.fps)
-    print(f"wrote {output}: {frames.n_frames} frames, {seconds:.2f} s, {summary}")
+    print(f"wrote {output}: {frames.n_frames} frames, {seconds:.2f} s, {part.summary}")
     return 0

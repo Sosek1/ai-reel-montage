@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
 
+from ai_reel_montage.core.camera import BallTrack
 from ai_reel_montage.core.window import FrameRange
 
 
@@ -60,3 +61,20 @@ def order_windows(windows: Iterable[ReelWindow]) -> tuple[ReelWindow, ...]:
 def total_frames(windows: Iterable[ReelWindow]) -> int:
     """The frames the reel should hold: the sum over its windows, overlaps counted each time."""
     return sum(w.frames.n_frames for w in windows)
+
+
+def track_reaches(track: BallTrack, frames: FrameRange) -> bool:
+    """True when the tracking file covers the window's last frame (settled decision V4).
+
+    The reader stops at the end of the file, so a track whose last sample, plus the stride the
+    samples are spaced by, still falls short of the window's last frame means the file ended
+    before the window did. A track of one sample has no stride; it must hold the frame itself.
+    """
+    if len(track.frame_idx) == 0:
+        return False
+    last = frames.start_frame + frames.n_frames - 1
+    end = int(track.frame_idx[-1])
+    if len(track.frame_idx) == 1:
+        return end >= last
+    stride = int(track.frame_idx[-1] - track.frame_idx[-2])
+    return end + stride > last

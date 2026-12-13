@@ -9,6 +9,7 @@ from ai_reel_montage.cli import main
 from ai_reel_montage.core.camera import BallTrack, CameraPath, RenderWindows
 from ai_reel_montage.core.framing import CropBox
 from ai_reel_montage.core.window import FrameRange
+from ai_reel_montage.shell import reel
 from ai_reel_montage.shell.tracking import TrackingError
 from ai_reel_montage.shell.video import SourceInfo, VideoError
 
@@ -16,11 +17,13 @@ INFO = SourceInfo(width=1920, height=1080, fps=Fraction(50), total_frames=297_46
 
 
 class Shell:
-    """Replaces the three shell-facing names in ``cli``; records what reached the renderer."""
+    """Replaces the shell-facing names the CLI reaches; records what reached the renderer."""
 
     def __init__(self) -> None:
         self.probed: list[Path] = []
-        self.rendered: list[tuple[Path, FrameRange, Fraction, CropBox, Path]] = []
+        self.rendered: list[tuple[Path, FrameRange, Fraction, CropBox]] = []
+        self.parts: list[Path] = []
+        self.joined: list[tuple[Path, list[tuple[Path, int]], Fraction, Path, int]] = []
         self.paths: list[RenderWindows | None] = []
         self.track_reads: list[tuple[Path, FrameRange, Fraction, int]] = []
         self.track = BallTrack(
@@ -43,7 +46,7 @@ def shell(monkeypatch: pytest.MonkeyPatch) -> Shell:
             raise fake.probe_error
         return fake.info
 
-    def render(  # noqa: PLR0913, PLR0917 - mirrors render_clip
+    def render(  # noqa: PLR0913, PLR0917 - mirrors render_part
         source: Path,
         frames: FrameRange,
         fps: Fraction,
@@ -53,8 +56,18 @@ def shell(monkeypatch: pytest.MonkeyPatch) -> Shell:
     ) -> None:
         if fake.render_error is not None:
             raise fake.render_error
-        fake.rendered.append((source, frames, fps, crop, output))
+        fake.rendered.append((source, frames, fps, crop))
+        fake.parts.append(output)
         fake.paths.append(windows)
+
+    def join(
+        source: Path,
+        parts: list[tuple[Path, int]],
+        fps: Fraction,
+        output: Path,
+        expected_frames: int,
+    ) -> None:
+        fake.joined.append((source, list(parts), fps, output, expected_frames))
 
     def load(path: Path, frames: FrameRange, fps: Fraction, context: int) -> BallTrack:
         fake.track_reads.append((path, frames, fps, context))
@@ -64,9 +77,10 @@ def shell(monkeypatch: pytest.MonkeyPatch) -> Shell:
 
     monkeypatch.setattr(cli, "_input_exists", lambda path: True)
     monkeypatch.setattr(cli, "probe_source", probe)
-    monkeypatch.setattr(cli, "render_clip", render)
+    monkeypatch.setattr(reel, "render_part", render)
+    monkeypatch.setattr(reel, "join_parts", join)
     monkeypatch.setattr(cli, "_tracking_exists", lambda path: True)
-    monkeypatch.setattr(cli, "load_ball_track", load)
+    monkeypatch.setattr(reel, "load_ball_track", load)
     return fake
 
 
@@ -84,14 +98,17 @@ def test_valid_invocation_renders_expected_frame_range(
 ) -> None:
     assert main(_args()) == 0
     assert shell.rendered == [
-        (
-            Path("in.mp4"),
-            FrameRange(30239, 500),
-            Fraction(50),
-            CropBox(608, 1080, 656, 0),
-            Path("out/clip.mp4"),
-        )
+        (Path("in.mp4"), FrameRange(30239, 500), Fraction(50), CropBox(608, 1080, 656, 0))
     ]
+    # The one window is a part in the temporary directory; the reel is the join at the output path.
+    ((source, parts, fps, output, expected),) = shell.joined
+    assert (source, fps, output, expected) == (
+        Path("in.mp4"),
+        Fraction(50),
+        Path("out/clip.mp4"),
+        500,
+    )
+    assert parts == [(shell.parts[0], 500)]
     out = capsys.readouterr().out
     assert "out/clip.mp4" in out and "500 frames" in out and "10.00 s" in out
     assert out.strip().endswith(", centre crop")
@@ -118,6 +135,7 @@ def test_render_failure_exits_1(shell: Shell, capsys: pytest.CaptureFixture[str]
     shell.render_error = VideoError("ffmpeg failed")
     assert main(_args()) == 1
     assert capsys.readouterr().err == "error: ffmpeg failed\n"
+    assert shell.joined == []
 
 
 def test_missing_argument_exits_2(shell: Shell) -> None:
@@ -153,7 +171,7 @@ def test_output_equal_to_input_exits_2_and_does_not_render(
 def test_input_named_as_the_partial_file_exits_2_and_does_not_render(
     shell: Shell, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # render_clip writes and removes <output>.partial; an input with that name would be destroyed.
+    # The join writes and removes <output>.partial; an input with that name would be destroyed.
     argv = ["--input", "out/clip.mp4.partial", "--window", "10-20", "--output", "out/clip.mp4"]
     assert main(argv) == 2
     assert capsys.readouterr().err.startswith("error: ")
@@ -215,7 +233,7 @@ def test_output_equal_to_tracking_exits_2_and_does_not_render(
 def test_tracking_named_as_the_partial_file_exits_2_and_does_not_render(
     shell: Shell, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # render_clip writes and removes <output>.partial; a tracking file there would be destroyed.
+    # The join writes and removes <output>.partial; a tracking file there would be destroyed.
     argv = ["--input", "in.mp4", "--window", "10-20", "--tracking", "out/clip.mp4.partial"]
     assert main([*argv, "--output", "out/clip.mp4"]) == 2
     assert capsys.readouterr().err == (
@@ -230,7 +248,7 @@ def test_tracking_error_exits_1_and_does_not_render(
     shell.track_error = TrackingError("bad tracking")
     assert main(_tracked()) == 1
     assert capsys.readouterr().err == "error: bad tracking\n"
-    assert shell.rendered == []
+    assert shell.rendered == [] and shell.joined == []
 
 
 def test_tracking_alone_still_requires_the_other_arguments(shell: Shell) -> None:
@@ -280,7 +298,7 @@ def test_ball_outside_the_crop_exits_1_and_does_not_render(
             fallback=np.zeros(frames.n_frames, dtype=np.bool_),
         )
 
-    monkeypatch.setattr(cli, "camera_path", broken)
+    monkeypatch.setattr(reel, "camera_path", broken)
     assert main(_tracked()) == 1
     assert capsys.readouterr().err == "error: ball outside the crop in 500 of 500 tracked frames\n"
-    assert shell.rendered == []
+    assert shell.rendered == [] and shell.joined == []

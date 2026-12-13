@@ -1,4 +1,4 @@
-"""Guards of ``render_clip`` that fire before any file or subprocess, and its stderr rule.
+"""Guards of ``render_part`` that fire before any file or subprocess, and its stderr rule.
 
 ffmpeg exits 0 while ignoring an invalid command, so a render during which it wrote anything to
 stderr must fail; here ``subprocess.run`` is replaced, so no video is involved.
@@ -19,7 +19,7 @@ from ai_reel_montage.shell.video import (
     _render_command,
     crop_filter,
     partial_path,
-    render_clip,
+    render_part,
     video_filter,
 )
 
@@ -39,7 +39,7 @@ def test_partial_path_appends_suffix_to_the_whole_name() -> None:
 @pytest.mark.parametrize("source", ["out/clip.mp4", "out/./clip.mp4", "out/clip.mp4.partial"])
 def test_source_that_is_the_output_or_its_partial_file_is_refused(source: str) -> None:
     with pytest.raises(VideoError, match="refusing to render"):
-        render_clip(Path(source), FRAMES, Fraction(50), CROP, Path("out/clip.mp4"))
+        render_part(Path(source), FRAMES, Fraction(50), CROP, Path("out/clip.mp4"))
 
 
 def test_crop_filter_is_the_fixed_crop_text() -> None:
@@ -63,9 +63,9 @@ def test_render_command_carries_the_filter_of_the_windows() -> None:
 
 
 def test_geometry_of_wrong_length_is_refused(tmp_path: Path) -> None:
-    out = tmp_path / "sub" / "clip.mp4"
+    out = tmp_path / "sub" / "part.mkv"
     with pytest.raises(VideoError, match="9 entries for 10 frames"):
-        render_clip(Path("in.mp4"), FRAMES, Fraction(50), CROP, out, _windows(9))
+        render_part(Path("in.mp4"), FRAMES, Fraction(50), CROP, out, _windows(9))
     assert not out.parent.exists()
 
 
@@ -91,7 +91,7 @@ def test_render_fails_when_ffmpeg_writes_to_stderr(
     monkeypatch.setattr(subprocess, "run", fake)
     out = tmp_path / "clip.mp4"
     with pytest.raises(VideoError, match="invalid target"):
-        render_clip(tmp_path / "in.mp4", FRAMES, Fraction(50), CROP, out, _windows(10))
+        render_part(tmp_path / "in.mp4", FRAMES, Fraction(50), CROP, out, _windows(10))
     assert not out.exists() and not partial_path(out).exists()
 
 
@@ -101,7 +101,7 @@ def test_command_file_is_removed_after_the_render(
     fake = _FakeFfmpeg("boom")  # a failed render: the file must go on the failure path too
     monkeypatch.setattr(subprocess, "run", fake)
     with pytest.raises(VideoError, match="boom"):
-        render_clip(
+        render_part(
             tmp_path / "in.mp4", FRAMES, Fraction(50), CROP, tmp_path / "c.mp4", _windows(10)
         )
     assert fake.command_file is not None

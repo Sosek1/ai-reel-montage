@@ -1,7 +1,8 @@
 """ffprobe and ffmpeg behind two typed functions.
 
-ffmpeg exits 0 on a window it cannot honour, so ``render_clip`` renders to ``<output>.partial``,
-counts the frames of the result itself and only then renames it over the output. The source may be
+ffmpeg exits 0 on a window it cannot honour, so ``render_part`` and ``join_parts`` render to
+``<output>.partial``, count the frames of the result themselves and only then rename it over the
+output. The source may be
 neither the output nor that temporary file: both are written or removed here. Both tools get
 argument lists, never a shell string: the recording's file name holds spaces, brackets and
 non-ASCII characters.
@@ -127,7 +128,7 @@ def _count_frames(path: Path) -> int:
 
 
 def partial_path(output: Path) -> Path:
-    """The temporary file ``render_clip`` writes before renaming it over ``output``."""
+    """The temporary file written next to ``output`` and renamed over it once it is right."""
     return output.with_name(output.name + ".partial")
 
 
@@ -249,33 +250,7 @@ def _command_file(windows: RenderWindows, fps: Fraction) -> Iterator[Path]:
             path.unlink(missing_ok=True)
 
 
-def render_clip(  # noqa: PLR0913, PLR0917 - signature fixed by the S-02 plan
-    source: Path,
-    frames: FrameRange,
-    fps: Fraction,
-    crop: CropBox,
-    output: Path,
-    windows: RenderWindows | None = None,
-) -> None:
-    """Render ``frames`` of ``source`` as a 1080x1920 clip at ``output``, atomically.
-
-    With ``windows`` the scale and crop follow them, one geometry per output frame; without, the
-    crop is fixed. A render during which ffmpeg wrote anything to stderr fails, even on exit 0.
-    """
-    if windows is None:
-        with _publishing(source, output, frames.n_frames) as partial:
-            _run(_render_command(source, frames, fps, crop, partial), silent=True)
-        return
-    if len(windows) != frames.n_frames:
-        raise VideoError(f"render geometry has {len(windows)} entries for {frames.n_frames} frames")
-    with (
-        _publishing(source, output, frames.n_frames) as partial,
-        _command_file(windows, fps) as commands,
-    ):
-        _run(_render_command(source, frames, fps, crop, partial, windows, commands), silent=True)
-
-
-def render_part(  # noqa: PLR0913, PLR0917 - same ingredients as render_clip
+def render_part(  # noqa: PLR0913, PLR0917 - one argument per render ingredient
     source: Path,
     frames: FrameRange,
     fps: Fraction,
@@ -285,10 +260,11 @@ def render_part(  # noqa: PLR0913, PLR0917 - same ingredients as render_clip
 ) -> None:
     """Render ``frames`` of ``source`` as a Matroska part with PCM audio at ``output``.
 
-    A part is an intermediate, not a deliverable: the video is encoded as ``render_clip`` does, the
-    audio stays PCM so that ``join_parts`` can encode the sound exactly once. The frame count is
-    checked with ffprobe's ``-count_frames`` (Matroska does not reliably carry ``nb_frames``) and
-    ffmpeg writing anything to stderr fails the render.
+    With ``windows`` the scale and crop follow them, one geometry per output frame; without, the
+    crop is fixed. A part is an intermediate, not a deliverable: the audio stays PCM so that
+    ``join_parts`` can encode the sound exactly once. The frame count is checked with ffprobe's
+    ``-count_frames`` (Matroska does not reliably carry ``nb_frames``) and ffmpeg writing anything
+    to stderr fails the render.
     """
     if windows is None:
         with _publishing(source, output, frames.n_frames) as partial:

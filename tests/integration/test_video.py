@@ -26,7 +26,6 @@ from ai_reel_montage.shell.video import (
     _count_frames,
     join_parts,
     probe_source,
-    render_clip,
     render_part,
 )
 
@@ -36,9 +35,12 @@ FPS = Fraction(50)
 
 
 def _render(source: Path, window: str, output: Path) -> SourceInfo:
+    """The reel of one window: a part, then the join, as the engine builds it."""
     info = probe_source(source)
     frames = to_frame_range(parse_window(window), info.fps, info.total_frames)
-    render_clip(source, frames, info.fps, centre_crop(info.width, info.height), output)
+    part = output.with_suffix(".mkv")
+    render_part(source, frames, info.fps, centre_crop(info.width, info.height), part)
+    join_parts(source, [(part, frames.n_frames)], info.fps, output, frames.n_frames)
     return info
 
 
@@ -134,22 +136,22 @@ def test_seek_time_lands_on_requested_source_frame(source_video: Path) -> None:
 
 def test_failed_render_leaves_no_file(source_video: Path, tmp_path: Path) -> None:
     info = probe_source(source_video)
-    out = tmp_path / "sub" / "clip.mp4"
+    out = tmp_path / "sub" / "part.mkv"
     beyond = FrameRange(start_frame=info.total_frames - 50, n_frames=100)
     # The message proves the engine's own frame count fired, not some other failure.
     with pytest.raises(VideoError, match="produced 50 frames instead of 100"):
-        render_clip(source_video, beyond, info.fps, centre_crop(info.width, info.height), out)
+        render_part(source_video, beyond, info.fps, centre_crop(info.width, info.height), out)
     assert not out.exists()
-    assert not out.with_name("clip.mp4.partial").exists()
+    assert not out.with_name("part.mkv.partial").exists()
 
 
 def test_failed_render_leaves_existing_output_untouched(source_video: Path, tmp_path: Path) -> None:
-    info = probe_source(source_video)
+    part = tmp_path / "part.mkv"
+    _part(source_video, 30_239, 100, part)
     out = tmp_path / "clip.mp4"
     out.write_bytes(b"EARLIER CLIP")
-    beyond = FrameRange(start_frame=info.total_frames - 50, n_frames=100)
-    with pytest.raises(VideoError, match="produced 50 frames instead of 100"):
-        render_clip(source_video, beyond, info.fps, centre_crop(info.width, info.height), out)
+    with pytest.raises(VideoError, match="produced 100 frames instead of 150"):
+        join_parts(source_video, [(part, 100)], FPS, out, 150)
     assert out.read_bytes() == b"EARLIER CLIP"
     assert not out.with_name("clip.mp4.partial").exists()
 
@@ -158,7 +160,7 @@ def test_source_named_as_the_partial_file_survives(tmp_path: Path) -> None:
     source = tmp_path / "clip.mp4.partial"
     source.write_bytes(b"RECORDING")
     with pytest.raises(VideoError, match="refusing to render"):
-        render_clip(source, FrameRange(0, 10), FPS, centre_crop(1920, 1080), tmp_path / "clip.mp4")
+        join_parts(source, [(tmp_path / "part.mkv", 10)], FPS, tmp_path / "clip.mp4", 10)
     assert source.read_bytes() == b"RECORDING"
     assert not (tmp_path / "clip.mp4").exists()
 
@@ -167,9 +169,7 @@ def test_output_under_a_regular_file_raises_video_error(source_video: Path, tmp_
     blocker = tmp_path / "afile"
     blocker.write_text("x")
     with pytest.raises(VideoError, match="render failed"):
-        render_clip(
-            source_video, FrameRange(0, 10), FPS, centre_crop(1920, 1080), blocker / "clip.mp4"
-        )
+        join_parts(source_video, [(tmp_path / "part.mkv", 10)], FPS, blocker / "clip.mp4", 10)
     assert blocker.read_text() == "x"
 
 
@@ -191,9 +191,9 @@ def test_scale_route_render_is_byte_identical_twice(
     windows = _scale_windows(tracking_file, frames)
     # A still geometry would pass the comparison, so the width must really move.
     assert len(set(windows.scaled_w.tolist())) > 20
-    a, b = tmp_path / "a.mp4", tmp_path / "b.mp4"
-    render_clip(source_video, frames, FPS, crop, a, windows)
-    render_clip(source_video, frames, FPS, crop, b, windows)
+    a, b = tmp_path / "a.mkv", tmp_path / "b.mkv"
+    render_part(source_video, frames, FPS, crop, a, windows)
+    render_part(source_video, frames, FPS, crop, b, windows)
     assert _sha(a) == _sha(b)
     v = _video(a)
     assert (int(v["width"]), int(v["height"]), v["nb_read_frames"]) == (1080, 1920, "500")
@@ -248,8 +248,8 @@ def test_rendered_bar_sits_where_the_geometry_says(tmp_path: Path) -> None:
     scaled_w[25:], scaled_h[25:], x[25:] = 3840, 2160, 1500  # the scale changes at frame 25
     y = (scaled_h - 1920) // 2
     windows = RenderWindows(scaled_w=scaled_w, scaled_h=scaled_h, x=x, y=y)
-    out = tmp_path / "bar-out.mp4"
-    render_clip(source, FrameRange(0, n), FPS, centre_crop(1920, 1080), out, windows)
+    out = tmp_path / "bar-out.mkv"
+    render_part(source, FrameRange(0, n), FPS, centre_crop(1920, 1080), out, windows)
     got = _bar_centroids(out)
     assert len(got) == n
     expected = BAR_CENTRE * scaled_w / 1920 - x - 0.5
@@ -335,12 +335,8 @@ def test_join_with_a_wrong_expected_total_leaves_no_output(
     assert not out.with_name("reel.mp4.partial").exists()
 
 
-def test_join_refuses_when_the_recording_is_the_output_or_its_partial(tmp_path: Path) -> None:
-    recording = tmp_path / "reel.mp4.partial"
-    recording.write_bytes(b"RECORDING")
-    with pytest.raises(VideoError, match="refusing to render"):
-        join_parts(recording, [(tmp_path / "a.mkv", 10)], FPS, tmp_path / "reel.mp4", 10)
-    assert recording.read_bytes() == b"RECORDING"
+def test_join_refuses_when_the_recording_is_the_output(tmp_path: Path) -> None:
+    # The partial-file half of this guard is test_source_named_as_the_partial_file_survives.
     same = tmp_path / "same.mp4"
     same.write_bytes(b"RECORDING")
     with pytest.raises(VideoError, match="refusing to render"):

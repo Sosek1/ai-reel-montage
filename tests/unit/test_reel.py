@@ -2,12 +2,16 @@
 
 import random
 
+import numpy as np
+
+from ai_reel_montage.core.camera import BallTrack
 from ai_reel_montage.core.reel import (
     FailureReason,
     ReelWindow,
     order_windows,
     refuses_run,
     total_frames,
+    track_reaches,
 )
 from ai_reel_montage.core.window import FrameRange
 
@@ -91,3 +95,24 @@ def test_the_window_level_reasons_drop_only_their_window() -> None:
         FailureReason.RENDER,
     ):
         assert not refuses_run(reason)
+
+
+def _track(*frames: int) -> BallTrack:
+    return BallTrack(frame_idx=np.array(frames, dtype=np.int64), x=np.full(len(frames), 1.0))
+
+
+def test_a_track_reaches_a_window_it_covers_to_the_last_frame() -> None:
+    # Window 100..199; samples every 3 frames, the last at 198 covers frame 199.
+    assert track_reaches(_track(*range(90, 199, 3)), FrameRange(100, 100))
+
+
+def test_a_track_that_ended_before_the_window_does_not_reach_it() -> None:
+    assert not track_reaches(_track(30, 33, 36), FrameRange(100, 100))
+
+
+def test_a_track_that_ends_inside_the_window_does_not_reach_its_end() -> None:
+    assert not track_reaches(_track(*range(90, 150, 3)), FrameRange(100, 100))
+
+
+def test_an_empty_track_does_not_reach() -> None:
+    assert not track_reaches(_track(), FrameRange(100, 100))
