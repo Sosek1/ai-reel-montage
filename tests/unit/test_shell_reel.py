@@ -3,6 +3,7 @@
 import ast
 import builtins
 import inspect
+import tempfile
 from fractions import Fraction
 from pathlib import Path
 
@@ -15,7 +16,13 @@ from ai_reel_montage.core.framing import CropBox
 from ai_reel_montage.core.reel import FailureReason, ReelWindow, refuses_run
 from ai_reel_montage.core.window import FrameRange
 from ai_reel_montage.shell import reel
-from ai_reel_montage.shell.reel import DroppedWindow, RenderedPart, make_reel, render_window
+from ai_reel_montage.shell.reel import (
+    DroppedWindow,
+    ReelJoinError,
+    RenderedPart,
+    make_reel,
+    render_window,
+)
 from ai_reel_montage.shell.tracking import TrackingError
 from ai_reel_montage.shell.video import SourceInfo, VideoError
 
@@ -197,7 +204,7 @@ def _windows(*starts: int) -> list[ReelWindow]:
 def test_parts_are_named_by_position_and_joined_in_order(fakes: Fakes, tmp_path: Path) -> None:
     out = tmp_path / "reel.mp4"
     # A repeated window gives two entries the same text and the same frames.
-    result = make_reel(Path("in.mp4"), INFO, _windows(100, 100, 500), None, out)
+    result = make_reel(Path("in.mp4"), INFO, CROP, _windows(100, 100, 500), None, out)
     ((parts, output, expected),) = fakes.joins
     assert [p.name for p, _ in parts] == ["part-000.mkv", "part-001.mkv", "part-002.mkv"]
     assert [n for _, n in parts] == [100, 100, 100]
@@ -208,7 +215,9 @@ def test_parts_are_named_by_position_and_joined_in_order(fakes: Fakes, tmp_path:
 
 def test_a_dropped_window_is_named_and_the_rest_is_joined(fakes: Fakes, tmp_path: Path) -> None:
     fakes.render_errors[FrameRange(500, 100)] = VideoError("boom")
-    result = make_reel(Path("in.mp4"), INFO, _windows(100, 500, 900), None, tmp_path / "r.mp4")
+    result = make_reel(
+        Path("in.mp4"), INFO, CROP, _windows(100, 500, 900), None, tmp_path / "r.mp4"
+    )
     ((parts, _, expected),) = fakes.joins
     # Positions are those of the sorted list, so the survivors keep 000 and 002.
     assert [p.name for p, _ in parts] == ["part-000.mkv", "part-002.mkv"]
@@ -218,15 +227,16 @@ def test_a_dropped_window_is_named_and_the_rest_is_joined(fakes: Fakes, tmp_path
 
 
 def test_the_parts_directory_is_gone_after_a_run(fakes: Fakes, tmp_path: Path) -> None:
-    make_reel(Path("in.mp4"), INFO, _windows(100), None, tmp_path / "r.mp4")
+    make_reel(Path("in.mp4"), INFO, CROP, _windows(100), None, tmp_path / "r.mp4")
     assert fakes.existed == [True]  # the directory was there while the part was rendered
     assert not fakes.directories[0].exists()
 
 
 def test_the_parts_directory_is_gone_after_a_failed_join(fakes: Fakes, tmp_path: Path) -> None:
     fakes.join_error = VideoError("join failed")
-    with pytest.raises(VideoError, match="join failed"):
-        make_reel(Path("in.mp4"), INFO, _windows(100), None, tmp_path / "r.mp4")
+    with pytest.raises(ReelJoinError, match="join failed") as info:
+        make_reel(Path("in.mp4"), INFO, CROP, _windows(100), None, tmp_path / "r.mp4")
+    assert info.value.dropped == ()
     assert fakes.existed == [True]  # the directory was there while the part was rendered
     assert not fakes.directories[0].exists()
 
@@ -237,7 +247,32 @@ def test_every_window_dropped_joins_nothing_and_leaves_the_output(
     out = tmp_path / "reel.mp4"
     out.write_bytes(b"EARLIER REEL")
     fakes.track_error = TrackingError("bad tracking")
-    result = make_reel(Path("in.mp4"), INFO, _windows(100, 500), Path("tracks.json"), out)
+    result = make_reel(Path("in.mp4"), INFO, CROP, _windows(100, 500), Path("tracks.json"), out)
     assert result.kept == () and len(result.dropped) == 2
     assert fakes.joins == [] and fakes.renders == []
     assert out.read_bytes() == b"EARLIER REEL"
+
+
+def test_a_failed_join_still_carries_the_windows_already_dropped(
+    fakes: Fakes, tmp_path: Path
+) -> None:
+    fakes.render_errors[FrameRange(500, 100)] = VideoError("boom")
+    fakes.join_error = VideoError("join failed")
+    with pytest.raises(ReelJoinError, match="join failed") as info:
+        make_reel(Path("in.mp4"), INFO, CROP, _windows(100, 500, 900), None, tmp_path / "r.mp4")
+    (drop,) = info.value.dropped
+    assert (drop.window.text, drop.reason, drop.message) == ("w500", FailureReason.RENDER, "boom")
+    assert isinstance(info.value, VideoError)  # a caller that only knows VideoError still exits 1
+
+
+def test_a_parts_directory_with_an_unsafe_path_is_refused_before_any_render(
+    fakes: Fakes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The directory's path is written into the concat list; a space in it must stop the run.
+    spaced = tmp_path / "with space"
+    spaced.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(spaced))
+    with pytest.raises(VideoError, match="unsafe in a concat list"):
+        make_reel(Path("in.mp4"), INFO, CROP, _windows(100), None, tmp_path / "r.mp4")
+    assert fakes.renders == [] and fakes.joins == []
+    assert list(spaced.iterdir()) == []  # the refused directory is removed too

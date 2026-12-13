@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from ai_reel_montage.core.camera import BallTrack
+from ai_reel_montage.core.framing import CropBox
 from ai_reel_montage.core.reel import (
     FailureReason,
     ReelWindow,
@@ -14,6 +15,7 @@ from ai_reel_montage.core.reel import (
     order_windows,
     parse_windows,
     refuses_run,
+    resolve_crop,
     resolve_windows,
     total_frames,
     track_reaches,
@@ -123,13 +125,27 @@ def test_an_empty_track_does_not_reach() -> None:
     assert not track_reaches(_track(), FrameRange(100, 100))
 
 
+def test_the_reach_boundary_is_one_stride_before_the_last_frame() -> None:
+    # Window 100..199, stride 3. A last record at 196 stands for frames 196-198: one short.
+    assert not track_reaches(_track(190, 193, 196), FrameRange(100, 100))
+    # A last record at 197 stands for 197-199 and holds the window's last frame.
+    assert track_reaches(_track(191, 194, 197), FrameRange(100, 100))
+
+
+def test_a_single_sample_reaches_only_when_it_is_at_or_past_the_last_frame() -> None:
+    # One sample carries no stride, so it cannot stand for the frames after it.
+    assert not track_reaches(_track(198), FrameRange(100, 100))
+    assert track_reaches(_track(199), FrameRange(100, 100))
+    assert track_reaches(_track(250), FrameRange(100, 100))
+
+
 def test_a_malformed_window_refuses_the_run_under_its_own_reason() -> None:
     with pytest.raises(RunRefused) as info:
         parse_windows(["10-20", "nonsense"])
 
     assert info.value.reason is FailureReason.MALFORMED_WINDOW
     assert refuses_run(info.value.reason)
-    assert str(info.value).startswith("invalid window")
+    assert str(info.value) == "invalid window 'nonsense': expected <start>-<end>"
 
 
 def test_windows_resolve_in_match_order_with_their_typed_text() -> None:
@@ -148,6 +164,9 @@ def test_a_reversed_or_empty_window_refuses_the_run() -> None:
         resolve_windows(texts, parse_windows(texts), Fraction(50), 297_469)
 
     assert info.value.reason is FailureReason.EMPTY_OR_REVERSED_WINDOW
+    assert str(info.value) == (
+        "window 30-30 is empty or reversed: it must cover at least one frame"
+    )
 
 
 def test_a_window_outside_the_recording_refuses_the_run() -> None:
@@ -157,7 +176,39 @@ def test_a_window_outside_the_recording_refuses_the_run() -> None:
         resolve_windows(texts, parse_windows(texts), Fraction(50), 297_469)
 
     assert info.value.reason is FailureReason.OUTSIDE_RECORDING
-    assert "5945-5955" in str(info.value)
+    assert str(info.value) == "window 5945-5955 is outside the recording (5949.38 s)"
+
+
+def test_a_refusal_names_the_window_as_typed_not_as_normalised() -> None:
+    texts = ["10-20", "1:39:05-1:39:15"]  # 5945-5955 s
+
+    with pytest.raises(RunRefused) as info:
+        resolve_windows(texts, parse_windows(texts), Fraction(50), 297_469)
+
+    assert str(info.value) == "window 1:39:05-1:39:15 is outside the recording (5949.38 s)"
+
+
+def test_a_bad_time_refuses_the_run_naming_its_window() -> None:
+    with pytest.raises(RunRefused) as info:
+        parse_windows(["10-20", "7:99-8:10"])
+
+    assert info.value.reason is FailureReason.MALFORMED_WINDOW
+    assert str(info.value) == (
+        "invalid window '7:99-8:10': invalid time '7:99': seconds must be below 60"
+    )
+
+
+def test_a_usable_source_resolves_to_its_centre_crop() -> None:
+    assert resolve_crop(1920, 1080) == CropBox(608, 1080, 656, 0)
+
+
+def test_a_source_without_a_9_16_crop_refuses_the_run_as_an_unusable_crop() -> None:
+    with pytest.raises(RunRefused) as info:
+        resolve_crop(600, 1080)
+
+    assert info.value.reason is FailureReason.UNUSABLE_CROP
+    assert refuses_run(info.value.reason)
+    assert str(info.value).startswith("source 600x1080 is narrower than 9:16")
 
 
 def test_overlapping_touching_and_repeated_windows_are_all_accepted() -> None:

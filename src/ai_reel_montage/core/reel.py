@@ -7,6 +7,8 @@ Rules fixed here (each has a named test):
 - Overlapping, touching and repeated windows are kept as given: nothing is merged or removed.
 - The reel's expected frame total is the sum of its windows' frames, overlaps counted every time.
 - A failure either drops only its own window or refuses the whole run (settled decision V1).
+- Every run-level refusal is a ``RunRefused`` raised here, the unusable crop included, and its
+  message names the window as the user typed it.
 """
 
 from collections.abc import Iterable, Sequence
@@ -15,6 +17,7 @@ from enum import Enum
 from fractions import Fraction
 
 from ai_reel_montage.core.camera import BallTrack
+from ai_reel_montage.core.framing import CropBox, FramingError, centre_crop
 from ai_reel_montage.core.window import (
     EmptyWindowError,
     FrameRange,
@@ -22,6 +25,7 @@ from ai_reel_montage.core.window import (
     Window,
     WindowError,
     parse_window,
+    recording_seconds,
     to_frame_range,
 )
 
@@ -70,8 +74,19 @@ class RunRefused(Exception):
         self.reason = reason
 
 
+def resolve_crop(width: int, height: int) -> CropBox:
+    """The recording's 9:16 crop; a source that has none refuses the run (V1, unusable crop)."""
+    try:
+        return centre_crop(width, height)
+    except FramingError as exc:
+        raise RunRefused(FailureReason.UNUSABLE_CROP, str(exc)) from exc
+
+
 def parse_windows(texts: Sequence[str]) -> tuple[Window, ...]:
-    """Parse every window as typed; the first malformed one refuses the run."""
+    """Parse every window as typed; the first malformed one refuses the run.
+
+    ``parse_window`` already quotes the typed text in every message it raises.
+    """
     try:
         return tuple(parse_window(text) for text in texts)
     except WindowError as exc:
@@ -81,15 +96,25 @@ def parse_windows(texts: Sequence[str]) -> tuple[Window, ...]:
 def resolve_windows(
     texts: Sequence[str], windows: Sequence[Window], fps: Fraction, total_frames: int
 ) -> tuple[ReelWindow, ...]:
-    """The windows as frames of the recording, in match order; the first bad one refuses the run."""
+    """The windows as frames of the recording, in match order; the first bad one refuses the run.
+
+    The refusal names the window as the user typed it, not as it was normalised to seconds.
+    """
     resolved: list[ReelWindow] = []
     for text, window in zip(texts, windows, strict=True):
         try:
             resolved.append(ReelWindow(text, to_frame_range(window, fps, total_frames)))
         except EmptyWindowError as exc:
-            raise RunRefused(FailureReason.EMPTY_OR_REVERSED_WINDOW, str(exc)) from exc
+            raise RunRefused(
+                FailureReason.EMPTY_OR_REVERSED_WINDOW,
+                f"window {text} is empty or reversed: it must cover at least one frame",
+            ) from exc
         except OutsideRecordingError as exc:
-            raise RunRefused(FailureReason.OUTSIDE_RECORDING, str(exc)) from exc
+            raise RunRefused(
+                FailureReason.OUTSIDE_RECORDING,
+                f"window {text} is outside the recording "
+                f"({recording_seconds(total_frames, fps)} s)",
+            ) from exc
     return order_windows(resolved)
 
 
@@ -109,6 +134,12 @@ def track_reaches(track: BallTrack, frames: FrameRange) -> bool:
     The reader stops at the end of the file, so a track whose last sample, plus the stride the
     samples are spaced by, still falls short of the window's last frame means the file ended
     before the window did. A track of one sample has no stride; it must hold the frame itself.
+
+    Why the last sample stands for the file and not for the ball: the reader keeps every record
+    it passes, with a ball or without one, and checks that they advance by the file's stride. So
+    the last two indices always differ by exactly the stride, and the last index is where the
+    file ended (or where the reader stopped, which is past the window) - never where the ball was
+    last seen. A window inside a run without a ball therefore still counts as reached.
     """
     if len(track.frame_idx) == 0:
         return False

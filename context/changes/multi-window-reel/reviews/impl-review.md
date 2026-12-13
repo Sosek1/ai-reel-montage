@@ -5,7 +5,7 @@
 - **Scope**: Full plan (phases 1–5), implementation `bd7b9c1..5805bc8`
 - **Reviewed phases**: 1, 2, 3, 4, 5
 - **Date**: 2026-12-13
-- **Verdict**: NEEDS ATTENTION
+- **Verdict**: NEEDS ATTENTION → all 9 findings fixed in triage (2026-12-13, TRIAGE_SHA); manual rows 5.13–5.16 still open for the user
 - **Findings**: 0 critical, 3 warnings, 6 observations
 
 ## Verdicts
@@ -141,7 +141,7 @@ repo has no `context/foundation/lessons.md`; the review ran without either.
     headroom, which a parallel session running the suite can eat.
   - Confidence: MEDIUM — fine on an idle machine, unknown under contention.
   - Blind spot: No run of the suite under load was made.
-- **Decision**: PENDING
+- **Decision**: FIXED via Fix A (TRIAGE_SHA) — the wall-clock test and `RENDER_TIME_FACTOR` are removed; Progress 5.11 is recorded as withdrawn; `## Performance Considerations` carries the measurement table, the corrected model and the second counting pass, and states that the power-profile explanation is an inference from the uniform factor, not a measurement. The "2.5 s seek" cause is gone from the plan.
 
 ### F2 — The join's silent-stderr rule, its list-file clean-up and the parts-directory guard are not pinned by any test
 
@@ -168,7 +168,7 @@ repo has no `context/foundation/lessons.md`; the review ran without either.
   replaced): the join fails and leaves no output when ffmpeg writes to stderr on exit 0; the
   `reel-concat-*.txt` file is gone after a failed join; `make_reel` raises `VideoError` when
   `tempfile` yields a directory with a space in it.
-- **Decision**: PENDING
+- **Decision**: FIXED (TRIAGE_SHA) — `test_join_fails_and_leaves_no_file_when_ffmpeg_writes_to_stderr_on_exit_0`, `test_concat_list_file_is_removed_after_a_failed_join` (`tests/unit/test_reel_parts.py`) and `test_a_parts_directory_with_an_unsafe_path_is_refused_before_any_render` (`tests/unit/test_shell_reel.py`). Each goes red under its deliberate break (no `silent=True`; no unlink; no `_SAFE_DIRECTORY` check).
 
 ### F3 — A reversed or empty window refuses the run without saying which window, and the README says it does
 
@@ -188,7 +188,7 @@ repo has no `context/foundation/lessons.md`; the review ran without either.
 - **Fix**: In `resolve_windows`, build the `RunRefused` message from the typed text
   (`window 390-390 is empty or reversed: …`), and do the same for the out-of-range case so all
   three name the window as the user typed it; tighten the unit test to assert the text.
-- **Decision**: PENDING
+- **Decision**: FIXED (TRIAGE_SHA) — all three run-level messages are built from the typed text: `invalid window '<typed>': …` (a bad time now names its window), `window <typed> is empty or reversed: it must cover at least one frame`, `window <typed> is outside the recording (<length> s)`. Unit tests assert the full text; the README now says "names the window as typed" and it is true.
 
 ### F4 — V1 still has three homes; the predicate is consulted only after the decision is made (plan-review F9, letter not spirit)
 
@@ -226,7 +226,7 @@ repo has no `context/foundation/lessons.md`; the review ran without either.
   - Tradeoff: The dead enum member and the second `except` stay.
   - Confidence: HIGH.
   - Blind spot: None significant.
-- **Decision**: PENDING
+- **Decision**: FIXED via Fix A (TRIAGE_SHA) — `core.reel.resolve_crop` wraps `FramingError` as `RunRefused(UNUSABLE_CROP, …)` in the pre-check; `make_reel` takes the `CropBox`; the CLI has one `except RunRefused` and its predicate check is commented as an assertion. Exit status 2 for an unusable crop is unchanged.
 
 ### F5 — `_render_command` keeps the retired MP4/AAC profile alive, and two tests exercise it instead of the part
 
@@ -244,7 +244,7 @@ repo has no `context/foundation/lessons.md`; the review ran without either.
 - **Fix**: Drop the `part` parameter so the function builds the part and nothing else; assert the
   part's video settings as literal values (`libx264`, `veryfast`, `crf 20`, `yuv420p`) instead of
   equality with a twin that no longer ships.
-- **Decision**: PENDING
+- **Decision**: FIXED (TRIAGE_SHA) — `_render_command` has no `part` parameter and builds only the Matroska/PCM part; the test asserts `libx264`, `veryfast`, `crf 20`, `yuv420p`, `-threads 1` and the filter as literal values.
 
 ### F6 — The reel is fully decoded twice just to count frames; the second pass could be a packet count
 
@@ -261,7 +261,7 @@ repo has no `context/foundation/lessons.md`; the review ran without either.
 - **Fix**: Not for this slice — record it next to the single-pass tracking read as a lever in
   `## Performance Considerations`, with the two numbers. If taken later: a `count` strategy
   argument on `_publishing`, packets for the join, frames for the parts.
-- **Decision**: PENDING
+- **Decision**: FIXED as recorded (TRIAGE_SHA) — no code change; the lever is written into `## Performance Considerations` with both numbers (3.06 s against 0.07 s), next to the single-pass tracking read.
 
 ### F7 — Parts are written to the system temporary directory, which on this machine is RAM
 
@@ -277,7 +277,7 @@ repo has no `context/foundation/lessons.md`; the review ran without either.
 - **Fix**: Note it in `## Performance Considerations`. If it ever matters, `dir=output.parent`
   puts the parts beside the deliverable — but the `_SAFE_DIRECTORY` rule would then apply to the
   user's own output path, so that is a design change, not a one-liner.
-- **Decision**: PENDING
+- **Decision**: FIXED as recorded (TRIAGE_SHA) — no code change; `## Performance Considerations` notes where the parts live (tmpfs here, about 1 MB per reel-second) and the peak-memory sentence is corrected.
 
 ### F8 — When the join fails, the windows already dropped are never reported
 
@@ -294,7 +294,7 @@ repo has no `context/foundation/lessons.md`; the review ran without either.
 - **Fix**: Carry the drops on the join failure (a `VideoError` subclass with a `dropped` attribute,
   or return the drops alongside re-raising) and print them before the join's line; split `_fail`
   into a `_report(message)` that prints and the `return code` at the call sites that need it.
-- **Decision**: PENDING
+- **Decision**: FIXED (TRIAGE_SHA) — `make_reel` raises `ReelJoinError` (a `VideoError`) carrying the windows already dropped; the CLI prints one line per dropped window, then the join's line, exit 1. `_fail` is split into `_report(message)` and explicit `return` codes.
 
 ### F9 — `track_reaches` is the right definition; its boundary is untested and V4 had never run on a real file
 
@@ -321,4 +321,4 @@ repo has no `context/foundation/lessons.md`; the review ran without either.
 - **Fix**: Two unit cases at the boundary (last record at `last - stride` → not reached; at
   `last - stride + 1` → reached) and one for the single-sample branch; optionally one integration
   case reusing `_write_damaged_tracking` with a lower end frame, so V4 is pinned on real records.
-- **Decision**: PENDING
+- **Decision**: FIXED (TRIAGE_SHA) — boundary and single-sample unit tests added (both go red under `>=` and under `return True`), the docstring says why the definition is right, and `test_a_tracking_file_that_ends_early_keeps_both_windows_and_says_so` pins V4 on real records.

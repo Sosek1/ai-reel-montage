@@ -188,11 +188,11 @@ def _render_command(  # noqa: PLR0913, PLR0917 - one argument per command ingred
     target: Path,
     windows: RenderWindows | None = None,
     command_file: Path | None = None,
-    *,
-    part: bool = False,
 ) -> list[str]:
-    """The ffmpeg argument list; ``part`` swaps the finished MP4/AAC for Matroska/PCM."""
-    audio = ["-c:a", "pcm_s16le"] if part else ["-c:a", "aac", "-b:a", "128k"]
+    """The ffmpeg argument list of a part: the engine's video encode, PCM audio, Matroska.
+
+    The finished MP4/AAC profile is the join's alone (``_join_command``).
+    """
     return [
         "ffmpeg",
         "-nostdin",
@@ -223,10 +223,11 @@ def _render_command(  # noqa: PLR0913, PLR0917 - one argument per command ingred
         "yuv420p",
         "-threads",
         "1",
-        *audio,
+        "-c:a",
+        "pcm_s16le",
         "-bitexact",
         "-f",
-        "matroska" if part else "mp4",
+        "matroska",
         str(target),
     ]
 
@@ -268,7 +269,7 @@ def render_part(  # noqa: PLR0913, PLR0917 - one argument per render ingredient
     """
     if windows is None:
         with _publishing(source, output, frames.n_frames) as partial:
-            _run(_render_command(source, frames, fps, crop, partial, part=True), silent=True)
+            _run(_render_command(source, frames, fps, crop, partial), silent=True)
         return
     if len(windows) != frames.n_frames:
         raise VideoError(f"render geometry has {len(windows)} entries for {frames.n_frames} frames")
@@ -276,10 +277,7 @@ def render_part(  # noqa: PLR0913, PLR0917 - one argument per render ingredient
         _publishing(source, output, frames.n_frames) as partial,
         _command_file(windows, fps) as commands,
     ):
-        _run(
-            _render_command(source, frames, fps, crop, partial, windows, commands, part=True),
-            silent=True,
-        )
+        _run(_render_command(source, frames, fps, crop, partial, windows, commands), silent=True)
 
 
 def _quote_list_path(path: Path) -> str:

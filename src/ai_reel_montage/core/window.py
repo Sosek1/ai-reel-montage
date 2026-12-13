@@ -78,7 +78,12 @@ def parse_window(text: str) -> Window:
     parts = text.split("-")
     if len(parts) != 2:
         raise WindowError(f"invalid window {text!r}: expected <start>-<end>")
-    return Window(start=_parse_time(parts[0]), end=_parse_time(parts[1]))
+    try:
+        return Window(start=_parse_time(parts[0]), end=_parse_time(parts[1]))
+    except WindowError as exc:
+        # A bad time names the window it was typed in: with several windows the time alone
+        # does not say which one to fix.
+        raise WindowError(f"invalid window {text!r}: {exc}") from exc
 
 
 def _nearest_frame(seconds: Fraction, fps: Fraction) -> int:
@@ -95,6 +100,11 @@ def _format_seconds(seconds: Fraction) -> str:
     return f"{whole}.{frac:03d}".rstrip("0").rstrip(".")
 
 
+def recording_seconds(total_frames: int, fps: Fraction) -> str:
+    """The recording's length in seconds as the messages print it (at most three decimals)."""
+    return _format_seconds(Fraction(total_frames) / fps)
+
+
 def to_frame_range(window: Window, fps: Fraction, total_frames: int) -> FrameRange:
     """Convert a window to whole frames and validate it against the recording."""
     start_frame = _nearest_frame(window.start, fps)
@@ -104,7 +114,7 @@ def to_frame_range(window: Window, fps: Fraction, total_frames: int) -> FrameRan
     if start_frame >= total_frames or start_frame + n_frames > total_frames:
         raise OutsideRecordingError(
             f"window {_format_seconds(window.start)}-{_format_seconds(window.end)} s is outside "
-            f"the recording ({_format_seconds(Fraction(total_frames) / fps)} s)"
+            f"the recording ({recording_seconds(total_frames, fps)} s)"
         )
     return FrameRange(start_frame=start_frame, n_frames=n_frames)
 

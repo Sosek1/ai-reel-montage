@@ -633,7 +633,8 @@ per run" sentence goes.
   holds what is left
 - The two-window reel that falls out of that run is byte-identical to the reel of those same two
   windows named alone
-- The short three-window reel renders in under three times its own duration
+- The short three-window reel renders in under three times its own duration (withdrawn by the
+  implementation review, F1 — see Progress 5.11 and Performance Considerations)
 - No test reads `transfer-*/` outside the integration tier
 
 #### Manual Verification:
@@ -688,13 +689,16 @@ posting is **not** asked here — that is S-06.
 
 Research measured a 150 s five-window reel at about 222 s on the hybrid route — 1.5 times the reel's
 own duration, inside the PRD's "minutes, not hours" with a wide margin. The join adds 5.2-5.6 s and
-141 MB of intermediate parts for that reel; peak memory stays at one render's 0.53 GB because the
-windows run one at a time.
+141 MB of intermediate parts for that reel; the process's own peak memory stays at one render's
+0.53 GB because the windows run one at a time. The parts are a separate matter: they are written to
+the system temporary directory, and where that is memory-backed they count against RAM as well (see
+"Measured after implementation" below).
 
 **The render is linear in the reel's duration and the tracking read is not.** Measured at both
 lengths, rendering costs the same 1.58 s per second of material for a 10 s window as for a 60 s one,
-with no per-window fixed cost above the noise — so how the reel is split between windows does not
-change the render total. Each window, however, costs one tracking read, whose price is the window's
+with a per-window fixed cost that research put within the noise and the implementation review
+later measured at well under a second (below) — so how the reel is split between windows barely
+changes the render total. Each window, however, costs one tracking read, whose price is the window's
 position in the match (about 0.13 s per match minute) and **not** its length: a 15 s moment in the
 80th minute reads exactly as slowly as a 60 s one there. The cost model is therefore
 `1.6 × reel seconds` + `0.13 × the sum of the moments' match minutes` + a few seconds for the join.
@@ -715,6 +719,81 @@ side of a window (`context_frames`, sized to the lowest filter cutoff), so a 15 
 with real context at both edges rather than off its own 15 s of signal, and since the S-04 review the
 zoom baseline is a constant of the recording — the same action cut at 10 s and at 60 s differs by at
 most 3 px in width.
+
+### Measured after implementation (implementation review, 2026-12-13)
+
+Criterion 5.11 (the short three-window reel in under three times its own duration) was not met and
+is withdrawn. What the review measured on the real recording, same windows as research:
+
+| Stage | Research | Review session |
+| --- | --- | --- |
+| Part render, 10 s window at 6:26 | 15-16 s (1.5-1.6 s/s) | 22.2 s (2.2 s/s) |
+| Part render at 1 / 2 / 5 / 10 s | — | 2.7 / 5.2 / 11.9 / 22.2 s: slope about 2.15 s/s, intercept about 0.8 s |
+| Tracking read at 6.2-6.4 min | 0.89 s | 1.2-1.3 s |
+| Tracking read at 50 min | 0.12-0.14 s per match minute | 7.7 s (0.155 s per match minute) |
+| Frame count (`ffprobe -count_frames`) of a 5 s part / of a 10 s reel | — | 1.4-1.8 s / 3.06 s |
+| Packet count (`ffprobe -count_packets`) of the same 10 s reel | — | 0.07 s |
+| The join's own ffmpeg run, 10 s reel | — | 0.5 s |
+| Short three-window reel (3 x 2 s) | — | 22-25 s (3.7-4.1x) |
+| Evaluation reel (2 x 60 s) | about 210 s predicted | 299 s |
+
+- **The fixed cost of a window is about 0.8 s of render overhead plus its tracking read.** It is
+  not a multi-second seek; that explanation did not reproduce and is removed from this plan.
+- **Every stage came out slower than in research by the same factor, 1.39-1.46** — the read (pure
+  Python), the render and the whole evaluation reel. The review session's machine was on the
+  `power-saver` profile (`scaling_governor = powersave`). That the profile is the cause is an
+  **inference from the uniform factor, not a measurement**: the profile research ran under was not
+  recorded and the profile was not switched to check. One re-run of the short reel on another
+  profile would settle it.
+- **The cost model above misses one thing that is the model's own fault: the reel is decoded twice
+  to count frames.** `_publishing` counts every part and then counts the joined reel again, about
+  0.3 s per reel-second per pass at the review's pace. Research's "join 5.2-5.6 s" did not include
+  the second pass.
+
+The corrected model, which fits both the short reel and the evaluation reel:
+`speed x (1.8 x reel seconds + 0.12 x the sum of the moments' match minutes + 0.6 x windows)`, with
+`speed` = 1.0 at research's pace and about 1.4 in the review session. That gives the short reel
+2.5x at research's pace (the 3x bound had a margin of about 15%) and 3.5x in the review session;
+four 15 s moments spread over the match about 2.2 min and 3.1 min; the two evaluation windows 3.7
+and 5 min. **The product guardrail — minutes, not hours — holds at every one of these.** What does
+not hold is a wall-clock ratio as an automated assertion: it passes or fails on the power profile
+and on whatever else the machine is doing, so the suite carries none, and the guardrail stays with
+the hand-timed render of criterion 5.16.
+
+Two levers are recorded here, next to the single-pass tracking read, and not pulled:
+
+- **Count packets, not frames, for the joined reel.** The join copies the video stream from parts
+  that were each already decode-counted, so a packet count proves the same thing — that the join
+  neither lost nor duplicated a picture — at 0.07 s against 3.06 s for a 10 s reel. The second
+  decode pass is about 10% of a run (roughly 35 s of the 299 s evaluation reel). If taken: a count
+  strategy on `_publishing`, packets for the join, frames for the parts.
+- **Where the parts live.** They go to the system temporary directory, which on the development
+  machine is `tmpfs` (memory-backed). Parts measured 10.2 MB per 10 s, so the evaluation reel holds
+  about 120 MB of intermediates in RAM and a 150 s reel about 150 MB, on top of the render's own
+  0.53 GB; a killed run (`SIGKILL`) leaves `reel-parts-*` there until reboot. Harmless at every
+  shape in scope. Moving the parts beside the output (`dir=output.parent`) would subject the user's
+  own output path to the concat list's character rule, so it is a design change, not a one-liner.
+
+## Amendments from the implementation review (2026-12-13)
+
+Contracts that changed in triage, so that this plan stays the description of the code:
+
+- **Every run-level refusal is a `RunRefused` raised in `core/reel.py`, the unusable crop
+  included** (F4). `resolve_crop` wraps `FramingError` as `RunRefused(UNUSABLE_CROP, ...)` in the
+  pre-check, before the ranges; `make_reel` takes the `CropBox` and no longer raises a run-level
+  error. The CLI has one `except RunRefused`; its `refuses_run` check is an assertion, not the
+  decision. The exit status for an unusable crop is still 2.
+- **A refusal names the window as the user typed it** (F3): `invalid window '<typed>': ...` (a bad
+  time now names its window too), `window <typed> is empty or reversed: it must cover at least one
+  frame`, `window <typed> is outside the recording (<length> s)`.
+- **`_render_command` builds the part and nothing else** (F5); the `part` switch and with it the
+  retired MP4/AAC render profile are gone.
+- **A failed join still reports the windows already dropped** (F8): `make_reel` raises
+  `ReelJoinError` (a `VideoError`) carrying them, and the CLI prints one line per dropped window,
+  then the join's line, exit 1.
+- **`track_reaches` is pinned at its boundary and on real records** (F9), and the join's
+  silent-stderr rule, its list-file clean-up and the parts-directory guard each have a test that
+  goes red when broken (F2).
 
 ## Migration Notes
 
@@ -820,7 +899,7 @@ simply not byte-comparable with clips rendered after it.
 - [x] 5.8 A three-window run whose third window fails to render writes a two-window reel and names the dropped one — 7a4ca81
 - [x] 5.9 A tracking record removed after the second window drops the tail, not one window, and the reel holds what is left — 7a4ca81
 - [x] 5.10 The two-window reel that falls out of that run is byte-identical to the reel of those same two windows named alone — 7a4ca81
-- [ ] 5.11 The short three-window reel renders in under three times its own duration — NOT MET: measured 3.7-4.1x on 2 s windows (22-25 s for a 6 s reel; 2.95x only at 5 s windows), because each window carries a fixed cost of about 2.5 s (seek) plus 1.2 s (tracking read); `test_a_short_three_window_reel_renders_in_a_bounded_time` asserts under 6x instead, for the user to decide
+- [x] 5.11 The short three-window reel renders in under three times its own duration — WITHDRAWN (impl-review F1, TRIAGE_SHA), not met: measured 3.7-4.1x (22-25 s for a 6 s reel). A wall-clock ratio on a 6 s reel measures the machine's power profile, not the code, so the assertion and `RENDER_TIME_FACTOR` are removed from the suite; the guardrail is covered by the hand-timed 5.16. Measurements and the corrected cost model: `## Performance Considerations`, "Measured after implementation"
 - [x] 5.12 No test reads `transfer-*/` outside the integration tier — 7a4ca81
 
 #### Manual

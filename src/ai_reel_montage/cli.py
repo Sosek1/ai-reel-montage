@@ -4,8 +4,9 @@ Two kinds of error are kept apart. Usage errors (a missing or unknown argument) 
 own behaviour: ``parser.error`` prints the usage line and raises ``SystemExit(2)``.
 Engine errors are returned by ``main`` as an exit code with one ``error: ...`` line on stderr:
 2 for a bad input, tracking file, output or window (a malformed, reversed or out-of-range window
-refuses the whole run before anything is rendered), 1 for a probe, join, or a run that lost every
-window.
+refuses the whole run before anything is rendered, and so does a source with no 9:16 crop), 1 for
+a probe, join, or a run that lost every window. A failed join still prints the line of every
+window that had dropped before it, then its own.
 
 A window that cannot be read or rendered (tracking, camera-path or render failure) drops only
 itself. The reel is then built from the others and ``main`` returns 0 *with* one ``error: ...``
@@ -22,9 +23,20 @@ from fractions import Fraction
 from importlib.metadata import version
 from pathlib import Path
 
-from ai_reel_montage.core.framing import FramingError
-from ai_reel_montage.core.reel import RunRefused, parse_windows, refuses_run, resolve_windows
-from ai_reel_montage.shell.reel import ReelResult, RenderedPart, make_reel
+from ai_reel_montage.core.reel import (
+    RunRefused,
+    parse_windows,
+    refuses_run,
+    resolve_crop,
+    resolve_windows,
+)
+from ai_reel_montage.shell.reel import (
+    DroppedWindow,
+    ReelJoinError,
+    ReelResult,
+    RenderedPart,
+    make_reel,
+)
 from ai_reel_montage.shell.video import VideoError, partial_path, probe_source
 
 
@@ -60,9 +72,16 @@ def _tracking_exists(path: Path) -> bool:
     return path.is_file()
 
 
-def _fail(message: str, code: int) -> int:
+def _report(message: str) -> None:
+    """One ``error: ...`` line on stderr; the exit code is the caller's own statement."""
     print(f"error: {message}", file=sys.stderr)
-    return code
+
+
+def _report_drops(dropped: Sequence[DroppedWindow], asked: int) -> None:
+    # With one window asked there is nothing to tell its drop apart from; the message stands alone.
+    for drop in dropped:
+        named = f"window {drop.window.text} dropped: {drop.message}"
+        _report(named if asked > 1 else drop.message)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -113,31 +132,36 @@ def _path_problem(source: Path, output: Path, tracking: Path | None) -> str | No
 def _run(source: Path, window_texts: list[str], output: Path, tracking: Path | None) -> int:
     problem = _path_problem(source, output, tracking)
     if problem is not None:
-        return _fail(problem, 2)
+        _report(problem)
+        return 2
 
+    asked = len(window_texts)
     try:
-        # Every window is parsed before the probe and range-checked before anything renders:
-        # which of these refuse the run is core.reel's call (V1), asked once, here.
+        # The pre-check: every window is parsed before the probe, then the crop and every range
+        # are checked before anything renders. All of it refuses through RunRefused (V1).
         parsed = parse_windows(window_texts)
         info = probe_source(source)
+        crop = resolve_crop(info.width, info.height)
         windows = resolve_windows(window_texts, parsed, info.fps, info.total_frames)
-        reel = make_reel(source, info, windows, tracking, output)
+        reel = make_reel(source, info, crop, windows, tracking, output)
     except RunRefused as exc:
+        # An assertion, not the decision: core.reel raises RunRefused only for run-level reasons.
         if not refuses_run(exc.reason):
             raise
-        return _fail(str(exc), 2)
-    except FramingError as exc:
-        return _fail(str(exc), 2)
+        _report(str(exc))
+        return 2
+    except ReelJoinError as exc:
+        _report_drops(exc.dropped, asked)
+        _report(str(exc))
+        return 1
     except VideoError as exc:
-        return _fail(str(exc), 1)
+        _report(str(exc))
+        return 1
 
-    # With one window asked there is nothing to tell its drop apart from; the message stands alone.
-    named = len(windows) > 1
-    for drop in reel.dropped:
-        _fail(f"window {drop.window.text} dropped: {drop.message}" if named else drop.message, 1)
+    _report_drops(reel.dropped, asked)
     if not reel.kept:
         return 1
-    print(_success(output, reel, len(windows), info.fps))
+    print(_success(output, reel, asked, info.fps))
     return 0
 
 

@@ -11,6 +11,7 @@ Rules fixed here (each has a named test):
   on every path, so the concat list does not depend on how a window was typed and a repeated
   window cannot collide with itself.
 - With no surviving window nothing is joined and nothing is written.
+- A join that fails still says which windows had already dropped (``ReelJoinError.dropped``).
 """
 
 import re
@@ -32,7 +33,7 @@ from ai_reel_montage.core.camera import (
     context_frames,
     scale_geometry,
 )
-from ai_reel_montage.core.framing import CropBox, centre_crop
+from ai_reel_montage.core.framing import CropBox
 from ai_reel_montage.core.reel import FailureReason, ReelWindow, total_frames, track_reaches
 from ai_reel_montage.shell.tracking import TrackingError, load_ball_track
 from ai_reel_montage.shell.video import SourceInfo, VideoError, join_parts, render_part
@@ -79,6 +80,14 @@ class ReelResult:
     @property
     def n_frames(self) -> int:
         return total_frames(part.window for part in self.kept)
+
+
+class ReelJoinError(VideoError):
+    """The join failed; ``dropped`` holds the windows that had already dropped before it."""
+
+    def __init__(self, message: str, dropped: tuple[DroppedWindow, ...]) -> None:
+        super().__init__(message)
+        self.dropped = dropped
 
 
 def reason_for(exc: Exception) -> FailureReason:
@@ -145,20 +154,20 @@ def render_window(  # noqa: PLR0913, PLR0917 - one argument per ingredient of a 
     return RenderedPart(window, part, summary, reached)
 
 
-def make_reel(
+def make_reel(  # noqa: PLR0913, PLR0917 - one argument per ingredient of the reel
     source: Path,
     info: SourceInfo,
+    crop: CropBox,
     windows: Sequence[ReelWindow],
     tracking: Path | None,
     output: Path,
 ) -> ReelResult:
     """Render ``windows`` (already in match order) into parts, join the survivors into ``output``.
 
-    Raises ``FramingError`` for a source that cannot be cropped to 9:16 (run-level, before any
-    render) and ``VideoError`` when the join itself fails. With no survivor nothing is joined and
-    an existing ``output`` is untouched.
+    ``crop`` is the recording's 9:16 crop, resolved by the caller's pre-check. Raises
+    ``ReelJoinError`` (a ``VideoError`` carrying the windows already dropped) when the join itself
+    fails. With no survivor nothing is joined and an existing ``output`` is untouched.
     """
-    crop = centre_crop(info.width, info.height)
     with tempfile.TemporaryDirectory(prefix="reel-parts-") as name:
         if not _SAFE_DIRECTORY.match(name):
             raise VideoError(f"temporary directory path {name!r} is unsafe in a concat list")
@@ -173,11 +182,14 @@ def make_reel(
             else:
                 dropped.append(result)
         if kept:
-            join_parts(
-                source,
-                [(part.path, part.window.frames.n_frames) for part in kept],
-                info.fps,
-                output,
-                total_frames(part.window for part in kept),
-            )
+            try:
+                join_parts(
+                    source,
+                    [(part.path, part.window.frames.n_frames) for part in kept],
+                    info.fps,
+                    output,
+                    total_frames(part.window for part in kept),
+                )
+            except VideoError as exc:
+                raise ReelJoinError(str(exc), tuple(dropped)) from exc
     return ReelResult(tuple(kept), tuple(dropped))

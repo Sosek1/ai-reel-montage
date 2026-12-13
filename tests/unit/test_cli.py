@@ -175,15 +175,18 @@ def test_a_malformed_window_among_valid_ones_exits_2_and_renders_nothing(
     shell: Shell, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(_windows("10-20", "nonsense", "30-40")) == 2
-    assert capsys.readouterr().err.startswith("error: invalid window")
+    assert capsys.readouterr().err == "error: invalid window 'nonsense': expected <start>-<end>\n"
     assert shell.probed == [] and shell.rendered == [] and shell.joined == []
 
 
 def test_a_window_outside_the_recording_among_valid_ones_exits_2_and_renders_nothing(
     shell: Shell, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(_windows("10-20", "5945-5955", "30-40")) == 2
-    assert "5945-5955" in capsys.readouterr().err
+    assert main(_windows("10-20", "1:39:05-1:39:15", "30-40")) == 2
+    # The window as typed, not as normalised to seconds (5945-5955).
+    assert capsys.readouterr().err == (
+        "error: window 1:39:05-1:39:15 is outside the recording (5949.38 s)\n"
+    )
     assert shell.rendered == [] and shell.joined == []
 
 
@@ -191,7 +194,9 @@ def test_a_reversed_window_among_valid_ones_exits_2_and_renders_nothing(
     shell: Shell, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(_windows("10-20", "40-30")) == 2
-    assert "empty or reversed" in capsys.readouterr().err
+    assert capsys.readouterr().err == (
+        "error: window 40-30 is empty or reversed: it must cover at least one frame\n"
+    )
     assert shell.rendered == [] and shell.joined == []
 
 
@@ -236,6 +241,43 @@ def test_a_run_that_loses_every_window_exits_1_and_writes_nothing(
         "error: window 10-20 dropped: ffmpeg failed\nerror: window 30-40 dropped: ffmpeg failed\n"
     )
     assert shell.joined == []
+
+
+def test_a_bad_time_in_one_window_names_the_window_it_was_typed_in(
+    shell: Shell, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(_windows("10-20", "7:99-8:10")) == 2
+    assert capsys.readouterr().err == (
+        "error: invalid window '7:99-8:10': invalid time '7:99': seconds must be below 60\n"
+    )
+    assert shell.probed == []
+
+
+def test_a_failed_join_reports_the_dropped_windows_before_its_own_line(
+    shell: Shell, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing_join(*args: object) -> None:
+        raise VideoError("ffmpeg reported problems: join broke")
+
+    monkeypatch.setattr(reel, "join_parts", failing_join)
+    shell.render_errors[1500] = VideoError("ffmpeg failed")
+    assert main(_windows("50-60", "30-40", "10-20")) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "error: window 30-40 dropped: ffmpeg failed\nerror: ffmpeg reported problems: join broke\n"
+    )
+
+
+def test_a_failed_join_of_a_complete_reel_prints_only_its_own_line(
+    shell: Shell, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing_join(*args: object) -> None:
+        raise VideoError("join broke")
+
+    monkeypatch.setattr(reel, "join_parts", failing_join)
+    assert main(_windows("10-20", "30-40")) == 1
+    assert capsys.readouterr().err == "error: join broke\n"
 
 
 def test_a_window_the_tracking_file_does_not_reach_stays_and_the_summary_says_so(
@@ -310,7 +352,16 @@ def test_source_narrower_than_9_16_exits_2_and_does_not_render(
     shell.info = SourceInfo(width=600, height=1080, fps=Fraction(50), total_frames=297_469)
     assert main(_args()) == 2
     assert capsys.readouterr().err.startswith("error: source 600x1080 is narrower than 9:16")
-    assert shell.rendered == []
+    assert shell.rendered == [] and shell.track_reads == []
+
+
+def test_an_unusable_crop_wins_over_a_window_outside_the_recording(
+    shell: Shell, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Both are run-level; the crop is a property of the recording and is checked first.
+    shell.info = SourceInfo(width=600, height=1080, fps=Fraction(50), total_frames=297_469)
+    assert main(_args("5945-5955")) == 2
+    assert capsys.readouterr().err.startswith("error: source 600x1080 is narrower than 9:16")
 
 
 def _tracked(*extra: str) -> list[str]:

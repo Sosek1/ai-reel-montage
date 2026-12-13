@@ -27,14 +27,15 @@ and a touching pair shows a cut with a camera jump. No count is enforced.
 Exit status:
 
 - **2** - a window is malformed, empty, reversed or reaches outside the recording (or a path is
-  unusable). Nothing is rendered or written; the message names the window and, for a window outside
-  the recording, the recording length.
+  unusable, or the recording is narrower than 9:16). Nothing is rendered or written; the message
+  names the window as typed and, for a window outside the recording, the recording length.
 - **0** - the reel was written. If a window could not be read or rendered (tracking file, camera
   path or render failure), it is left out: one `error: window ... dropped: ...` line per dropped
   window goes to stderr, and the success line says `K of N windows` and names the windows the reel
   holds, in order. Exit 0 therefore does not mean every window is in the reel.
 - **1** - nothing could be produced: every window was dropped, or the recording could not be
   probed or the reel not joined. No file is written and an existing output file is left untouched.
+  If the join fails, the windows that had already dropped are still listed, before the join's line.
 
 The same inputs give a byte-identical reel. An existing output file is overwritten; the output may
 be neither the input file nor the tracking file. A tracking-file failure at one point of the file
