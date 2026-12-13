@@ -2,7 +2,7 @@
 project: "AI Reel Montage"
 context_type: greenfield
 created: 2026-11-14
-updated: 2026-11-21
+updated: 2026-12-13
 checkpoint:
   current_phase: 8
   phases_completed: [1, 2, 3, 4, 5, 6, 7]
@@ -63,6 +63,8 @@ This repository implements **part two** of a two-part product: the montage engin
 - **Part two (this repo):** given a match recording, its tracking data, and timestamps naming the moments to use, produce a finished vertical reel.
 
 Revised 2026-11-21: the original split assumed part one would hand over pre-cut clips. It hands over a full match plus dense tracking instead, so trimming to the named windows happens here. Trimming is not analysis — the vision work stays upstream.
+
+> **Correction, 2026-12-13** (history above is not rewritten): the notes below describe a reel assembled by this engine — "concatenate with hard cuts", "one vertical file", "reel" as the output. That is superseded by the product owner's decision of 2026-12-13: the engine returns one reframed vertical clip per named window plus a JSON manifest and does not join them; assembly with animated transitions and styling is montage work done downstream. See `prd.md` (v2: FR-006 withdrawn, FR-007 per-window files, FR-008 manifest). Read "reel" below as the end product of the larger system.
 
 ## Vision & Problem Statement
 

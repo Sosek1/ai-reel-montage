@@ -1,10 +1,10 @@
 ---
 project: "AI Reel Montage"
-version: 5
+version: 6
 status: draft
 created: 2026-11-21
 updated: 2026-12-13
-prd_version: 1
+prd_version: 2
 main_goal: speed
 top_blocker: decisions
 milestone_id: first-watchable-reel
@@ -14,22 +14,22 @@ milestone_status: open
 
 # Roadmap: AI Reel Montage
 
-> Derived from `context/foundation/prd.md` (v1), `tech-stack.md`, the `## Source materials` and `## Open Questions` of `shape-notes.md`, and the repository baseline.
+> Derived from `context/foundation/prd.md` (v2), `tech-stack.md`, the `## Source materials` and `## Open Questions` of `shape-notes.md`, and the repository baseline.
 > Edit-in-place; archive when superseded.
 > Slices below are listed in dependency order. The "At a glance" table is the index.
 
 ## Milestone
 
-**M-1: First watchable reel** — Status: open
+**M-1: First watchable reel** — Status: open _(the milestone name and id `first-watchable-reel` are historical: since 2026-12-13 the engine's output is a set of clips, not a joined reel; the name is kept so references stay valid)_
 
-- **Intent:** Produce one finished vertical reel from the real 99-minute match and the user's named timestamp windows, good enough for a human to judge "would I post this?". The milestone proves the camera path, not feature breadth.
-- **Source materials:** `context/foundation/prd.md` (v1)
+- **Intent:** Produce finished vertical clips — one per named window — from the real 99-minute match and the user's named timestamp windows, good enough for a human to judge "would I post this?". (Revised 2026-12-13: previously one joined reel; the reel is assembled downstream by the montage step.) The milestone proves the camera path, not feature breadth.
+- **Source materials:** `context/foundation/prd.md` (v2)
 - **Done when:** every F-NN and S-NN below is `done`.
-- **Scope anchors:** FR-001, FR-001a, FR-002, FR-004, FR-005, FR-006, FR-007, US-01 (all PRD must-haves; the PRD has exactly one user story).
+- **Scope anchors:** FR-001, FR-001a, FR-002, FR-004, FR-005, FR-007, FR-008, US-01 (all PRD must-haves; the PRD has exactly one user story). FR-006 (join with hard cuts) was withdrawn from the engine on 2026-12-13 and is no longer an anchor.
 
 ## Vision recap
 
-Lower-league footballers need reels for their own profiles, especially around transfer windows, and today pay a human editor several dozen euros per reel. This repository is the montage engine: given a match recording, its tracking data and 3–5 named timestamp windows, it trims, reframes 16:9 to 9:16 following the play, joins with hard cuts and writes one vertical file. Almost all of the value sits in one numeric rule — from the ball's position over time, compute a continuous camera path and a time-varying zoom so the action always fits the frame — and everything else in the pipeline is plumbing.
+Lower-league footballers need reels for their own profiles, especially around transfer windows, and today pay a human editor several dozen euros per reel. This repository is the montage engine: given a match recording, its tracking data and 3–5 named timestamp windows, it trims, reframes 16:9 to 9:16 following the play and writes one vertical clip per window plus a manifest (it does not join clips; the reel is assembled downstream). Almost all of the value sits in one numeric rule — from the ball's position over time, compute a continuous camera path and a time-varying zoom so the action always fits the frame — and everything else in the pipeline is plumbing.
 
 ## North star
 
@@ -45,8 +45,8 @@ Lower-league footballers need reels for their own profiles, especially around tr
 | S-02 | ball-following-crop        | get a clip whose crop follows the ball from the tracking data                     | S-01                                           | FR-001, FR-002, FR-005, US-01 | done     |
 | S-03 | smooth-camera-path         | get a clip whose frame moves like deliberate camera work, not a jittery follow    | S-02, evaluation windows (named, see `## Evaluation set`)     | FR-002, FR-005, US-01      | done |
 | S-04 | adaptive-zoom              | get a clip whose zoom breathes with the play: tighter where the camera operator tightens, wide where the ball travels (outcome revised 2026-12-12, see the slice) | S-03                                           | FR-005, US-01              | done |
-| S-05 | multi-window-reel          | name 3–5 windows and get one chronological, hard-cut reel, identical on re-runs   | S-02, evaluation windows (named, see `## Evaluation set`)     | FR-004, FR-006, FR-007, US-01 | planning |
-| S-06 | evaluation-set-verdict     | watch reels from the named evaluation windows and record a yes/no "would I post"  | S-04, S-05, evaluation windows (named, see `## Evaluation set`) | US-01                    | proposed |
+| S-05 | multi-window-reel          | name 3–5 windows and get one 9:16 clip per window plus a manifest, identical on re-runs | S-02, evaluation windows (named, see `## Evaluation set`)     | FR-004, FR-007, FR-008, US-01 | amended 2026-12-13: built in the old shape, rework pending |
+| S-06 | evaluation-set-verdict     | watch the clips from the named evaluation windows and record a yes/no "would I post" | S-04, S-05, evaluation windows (named, see `## Evaluation set`) | US-01                    | proposed |
 
 ## Baseline
 
@@ -64,7 +64,7 @@ Verified tooling: video tool installed with the H.264, AAC and crop/scale/concat
 
 ## Foundations
 
-None. Every technical element is introduced inside the first slice that needs it (progressive disclosure): video trimming and encoding in S-01, tracking-file reading in S-02, camera maths in S-02–S-04, assembly in S-05.
+None. Every technical element is introduced inside the first slice that needs it (progressive disclosure): video trimming and encoding in S-01, tracking-file reading in S-02, camera maths in S-02–S-04, per-window orchestration, output directory and manifest in S-05.
 
 ## Slices
 
@@ -127,9 +127,9 @@ None. Every technical element is introduced inside the first slice that needs it
 
 ### S-05: Multi-window reel
 
-- **Outcome:** user can name 3–5 windows and get one chronological, hard-cut vertical reel that is byte-identical on re-runs and survives one unreadable window.
-- **Change ID:** multi-window-reel
-- **PRD refs:** FR-004, FR-006, FR-007, US-01
+- **Outcome (revised 2026-12-13):** user can name 3–5 windows and get N separate 9:16 clips, one per window, plus a manifest describing them — identical on re-runs, byte for byte — and the run survives one unreadable window (its clip is missing, the rest are written, and the failure is named in a message and in the manifest).
+- **Change ID:** multi-window-reel _(historical name: the slice no longer produces a reel; the folder `context/changes/multi-window-reel/` and the commits keep it)_
+- **PRD refs:** FR-004, FR-007, FR-008, US-01 (FR-006 withdrawn 2026-12-13)
 - **Prerequisites:** S-02, evaluation windows (named, see `## Evaluation set`)
 - **Parallel with:** S-03, S-04
 - **Blockers:** —
@@ -137,12 +137,18 @@ None. Every technical element is introduced inside the first slice that needs it
 - **Carried from the S-02 implementation review** (full text: `context/archive/2026-11-21-ball-following-crop/follow-ups/review-fixes.md`, F5 and F6) — for the research and the plan:
   - F5: move the read → path → check → verdict sequence out of `cli.py` (`cli._follow`) into a shell-level function run once per window; `cli.py` only formats the result. `FollowCheck.passed` already holds the pass rule.
   - F6: the crop expression and `sendcmd`. The flat-sum expression costs about 9.6 characters per output frame, is refused above 100 000 characters and is evaluated term by term per frame. One ffmpeg run per window keeps it at window size with no change. If one run must carry several windows, the cheapest option is the same expression read from a file (`-/filter:v`); `sendcmd` is helped by `CropPath` crossing the boundary as data and `crop_filter` building the text in one place, and hindered by `crop_filter` returning one self-contained string that three tests pin, the script being a second temporary file while `_publishing` cleans up one, the size guard being in characters, `_raw_frames` in the pixel test taking filter text only, and change times needing exact frame times that nothing formats yet.
-- **Risk:** Mostly plumbing, so deliberately small; sequenced against S-02 rather than the finished camera so the assembly, determinism and render-time guardrails are proven early on whatever path the engine currently has, and S-03/S-04 improve the clips inside it without touching assembly. A window that fails yields a reel from the remaining windows plus a message naming it, never an empty result.
-- **Status:** planning
+- **Revised 2026-12-13 — what it was, what it is, why:**
+  - *Was:* several windows → ONE reel joined with hard cuts (FR-006, FR-007 as "a single vertical file").
+  - *Is:* several windows → N separate clips + a manifest. `--output` names a directory; each file is called by its number in match order plus the window's time span, e.g. `01_06m10s-07m10s.mp4`. The number counts among the windows *ordered*, not those that passed: when window 2 fails, clip 3 is still `03_…`. The manifest (JSON; its schema is the plan's to set) lists the clips with their windows and lengths in match order and the rejected windows with reasons. Failure policy unchanged: one unreadable window does not take the rest; a malformed window in the input rejects the whole run before any render.
+  - *Why:* product owner's decision, 2026-12-13 — joining is montage work. The clips will be assembled with animated transitions and styling in a chosen version, for now by hand or in an external tool (e.g. Claude Design), later by another agent; no assembly software is planned here. The owner called the original requirement an error on the product side (left unstated), not a change of mind.
+  - *For the work already done:* the slice was implemented and reviewed in the old shape (HEAD `bf58aa9`, not archived). The joining step is to be **removed**; everything else stays — the per-window sequence moved out of `cli.py` (F5), per-window failure isolation, determinism, the ordering by match time. The sequence after this amendment: plan addendum, one implementation phase, a short review, archive. No new slice.
+- **Risk:** Mostly plumbing, so deliberately small; sequenced against S-02 rather than the finished camera so the assembly, determinism and render-time guardrails are proven early on whatever path the engine currently has, and S-03/S-04 improve the clips inside it without touching assembly. A window that fails yields the clips of the remaining windows plus a message naming it and a manifest entry, never an empty result.
+- **Status:** implemented and reviewed in the old (joined-reel) shape; amendment in progress — joining to be removed, per-window output and manifest to be added (plan addendum next)
 
 ### S-06: Evaluation-set verdict
 
-- **Outcome:** user can watch the reels generated from the named evaluation windows and record a yes/no "would I post this?" for each.
+- **Outcome (revised 2026-12-13):** user can watch the separate clips generated from the named evaluation windows and record a yes/no "would I post this?" for each clip. (Previously: for each reel. The engine no longer produces a reel; the verdict is on clips.)
+- **Withdrawn 2026-12-13:** the inherited task of listening to the hard cut of the audio at the seams — there are no seams in the engine's output any more. Whether clips carry sound at all is Open Roadmap Question 10. The re-viewing task below (Question 8) **stays**.
 - **Read before judging the camera:** S-04's outcome was revised on 2026-12-12 after the clips were watched — the zoom follows how close the action is, not how important the moment is, so window B stays wide at its decisive moment on purpose. Judge against S-04's revised Outcome line, not the original one. Two points of S-04's own viewing were never discussed and are still open: window B's goalmouth tightness and window A's dead time (`context/archive/2026-12-03-adaptive-zoom/follow-ups/phase-4-viewing.md`, 4.5 and 4.6).
 - **One viewing to add to this slice's own, and why:** `context/archive/2026-12-03-adaptive-zoom/follow-ups/phase-5-viewing.md` — S-04's steadiness was accepted on side-by-side pairs, where every clip is shown at half width; the single full-size viewing is the one that read as shakier, and it was never repeated. The note carries what was said, what is measured (the vertical tremor is entirely the zoom's; corner 0.37/0.44 px against 0.28 px at a fixed width; scaler aliasing **unmeasured**), the ten-second comparison to run here at equal size, and what would make it real work rather than an impression. Run it during this slice's viewing; if it reads clean, say so there and Open Question 8 closes.
 - **Change ID:** evaluation-set-verdict
@@ -152,7 +158,7 @@ None. Every technical element is introduced inside the first slice that needs it
 - **Blockers:** The user has not yet named the 3–5 timestamp windows from the match.
 - **Unknowns:**
   - ~~Which 3–5 windows of the 99-minute match form the evaluation set?~~ — Resolved 2026-11-25: 06:10–07:10 and 18:35–19:35, see `## Evaluation set`. Block: no.
-- **Risk:** This is the product's only success measure and it is a human judgement, so it needs a fixed set named in advance or the verdict is not comparable between engine changes. It closes the milestone; if the majority of reels are judged "no", the finding goes back into the roadmap as an amendment, not into this slice.
+- **Risk:** This is the product's only success measure and it is a human judgement, so it needs a fixed set named in advance or the verdict is not comparable between engine changes. It closes the milestone; if the majority of clips are judged "no", the finding goes back into the roadmap as an amendment, not into this slice.
 - **Status:** blocked
 
 ## Backlog Handoff
@@ -163,8 +169,8 @@ None. Every technical element is introduced inside the first slice that needs it
 | S-02       | ball-following-crop    | Crop follows the ball from tracking data                | no                    | Run `/10x-research ball-following-crop`                |
 | S-03       | smooth-camera-path     | Smooth, damped camera path from the ball track          | no                    | Run `/10x-research smooth-camera-path`; research OQ 1 first    |
 | S-04       | adaptive-zoom          | Time-varying zoom following the operator's framing and the ball's travel | no           | Done and archived 2026-12-12; outcome revised, see the slice    |
-| S-05       | multi-window-reel      | Chronological hard-cut reel from 3–5 windows            | no                    | Waits for S-02; the windows are named                           |
-| S-06       | evaluation-set-verdict | Human verdict on reels from the evaluation windows      | no                    | Waits for S-05 (S-04 is done); the windows are named            |
+| S-05       | multi-window-reel      | One 9:16 clip per window plus a manifest, from 3–5 windows | no                 | Built in the old joined-reel shape; amended 2026-12-13 (plan addendum next) |
+| S-06       | evaluation-set-verdict | Human verdict on clips from the evaluation windows      | no                    | Waits for S-05's amendment (S-04 is done); the windows are named            |
 
 ## Evaluation set
 
@@ -206,6 +212,10 @@ describes a separately tracked clip. In `full_match_tracks.json` the window's fi
 - **On-screen text and graphics** — Why parked: PRD §Non-Goals; overlays deferred beyond v1.
 - **Slow-motion / zoom-punch** — Why parked: cut from v1; v2 candidate (Open Roadmap Question 3).
 - **Dramaturgical reordering of clips** — Why parked: FR-004 keeps chronological order; reordering pays off only alongside a soundtrack.
+- **Joining clips into a reel (hard cuts, animated transitions, styling)** — Why parked: moved out of the engine on 2026-12-13 (formerly FR-006); it is montage work done downstream, by hand or externally for now, by another agent later. No assembly software planned in this repository.
+
+9. **Do the clips need spare frames at their ends for animated transitions?** — Owner: user. Block: none. Opened 2026-12-13. A transition may need frames beyond the named window, but the PRD (FR-007, US-01) says each clip is trimmed to its window's boundaries. Not decided here; if the answer is yes it is a further amendment to S-05's output, not a new slice by default.
+10. **Does each clip carry the match's sound?** — Owner: user. Block: none. Opened 2026-12-13. The source has an audio stream and the engine currently maps it into the clip; the PRD never said whether clips should keep it. With joining gone, audio at a cut is no longer an engine question, but silence versus match audio per clip is still the montage step's call.
 
 ## Milestone History
 
@@ -215,3 +225,8 @@ describes a separately tracked clip. In `full_match_tracks.json` the window's fi
 - **S-02: Ball-following crop** — Archived 2026-11-25 → `context/archive/2026-11-21-ball-following-crop/`. Lesson: —.
 - **S-03: Smooth camera path** — Archived 2026-12-03 → `context/archive/2026-11-25-smooth-camera-path/`. Lesson: —.
 - **S-04: Adaptive zoom** — Archived 2026-12-12 → `context/archive/2026-12-03-adaptive-zoom/`. Lesson: —.
+
+## Revision history
+
+- **v6 — 2026-12-13 (amendment of the open milestone M-1, no new slice):** product owner decided the engine does not join clips. PRD bumped to v2 (FR-006 withdrawn, FR-007 per-window files, FR-004 reinterpreted as numbering order, FR-008 manifest added). S-05 outcome, PRD refs and status rewritten (name `multi-window-reel` kept as historical); S-06 now judges clips and the seam-audio listening task is withdrawn; Open Roadmap Questions 9 and 10 added; milestone intent and scope anchors, At a glance, Backlog Handoff, Parked and Foundations text corrected. Identifiers unchanged.
+- v5 and earlier: see git history of this file.
