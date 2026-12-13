@@ -899,7 +899,7 @@ simply not byte-comparable with clips rendered after it.
 - [x] 5.8 A three-window run whose third window fails to render writes a two-window reel and names the dropped one — 7a4ca81
 - [x] 5.9 A tracking record removed after the second window drops the tail, not one window, and the reel holds what is left — 7a4ca81
 - [x] 5.10 The two-window reel that falls out of that run is byte-identical to the reel of those same two windows named alone — 7a4ca81
-- [x] 5.11 The short three-window reel renders in under three times its own duration — WITHDRAWN (impl-review F1, TRIAGE_SHA), not met: measured 3.7-4.1x (22-25 s for a 6 s reel). A wall-clock ratio on a 6 s reel measures the machine's power profile, not the code, so the assertion and `RENDER_TIME_FACTOR` are removed from the suite; the guardrail is covered by the hand-timed 5.16. Measurements and the corrected cost model: `## Performance Considerations`, "Measured after implementation"
+- [x] 5.11 The short three-window reel renders in under three times its own duration — WITHDRAWN (impl-review F1, cf80f01), not met: measured 3.7-4.1x (22-25 s for a 6 s reel). A wall-clock ratio on a 6 s reel measures the machine's power profile, not the code, so the assertion and `RENDER_TIME_FACTOR` are removed from the suite; the guardrail is covered by the hand-timed 5.16. Measurements and the corrected cost model: `## Performance Considerations`, "Measured after implementation"
 - [x] 5.12 No test reads `transfer-*/` outside the integration tier — 7a4ca81
 
 #### Manual
