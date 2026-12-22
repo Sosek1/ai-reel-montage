@@ -30,6 +30,12 @@ preference; it is how context is kept small and how the user stays in control.
    a documentation knowledge base, then synthesis. The `10x-chain` skill says which slices are
    which and what each stage writes.
 
+## In a Claude project
+
+When the step runs in a project thread rather than a terminal, one thread is one session and the
+rules above hold unchanged. Invoke `10x-threads` first: it says how to ask, hand over and close
+there.
+
 ## Model per step
 
 | Step | Model |
