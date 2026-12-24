@@ -29,11 +29,11 @@ Steps marked **done** are complete; their artifacts are in the repository.
 | 5 | `/10x-roadmap` | Sonnet | `context/foundation/roadmap.md` |
 | | — then, per roadmap slice — | | |
 | 6 | `/10x-new` | Sonnet | `context/changes/<change-id>/change.md` |
-| 7 | `/10x-research` | Fable | research notes in the change folder |
-| 8 | `/10x-plan` | Fable | `context/changes/<change-id>/plan.md` |
-| 9 | `/10x-plan-review` | Fable | review in the change folder |
+| 7 | `/10x-research` | Opus | research notes in the change folder |
+| 8 | `/10x-plan` | Opus | `context/changes/<change-id>/plan.md` |
+| 9 | `/10x-plan-review` | Opus | review in the change folder |
 | 10 | `/10x-tdd` or `/10x-implement` | Sonnet | code + flipped Progress rows |
-| 11 | `/10x-impl-review` | Fable | `reviews/impl-review.md` |
+| 11 | `/10x-impl-review` | Opus | `reviews/impl-review.md` |
 | 12 | `/10x-archive` | Sonnet | change folder moved to `context/archive/` |
 
 Steps 6–12 repeat per slice. Steps 1–5 run once.
