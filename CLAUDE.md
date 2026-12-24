@@ -46,15 +46,16 @@ there.
 | `/10x-agents-md` | Sonnet |
 | `/10x-roadmap` | Sonnet |
 | `/10x-new` | Sonnet |
-| `/10x-research` | Fable |
-| `/10x-plan` | Fable |
-| `/10x-plan-review` | Fable |
+| `/10x-research` | Opus |
+| `/10x-plan` | Opus |
+| `/10x-plan-review` | Opus |
 | `/10x-tdd` / `/10x-implement` | Sonnet |
-| `/10x-impl-review` | Fable |
+| `/10x-impl-review` | Opus |
 | `/10x-archive` | Sonnet |
 
-Judgment work sits on Fable because Fable draws from a separate weekly limit pool; this
-deliberately preserves the shared "all models" budget for token-heavy implementation.
+Opus is the default for judgment work and Sonnet for the rest. Fable is an exception for an
+unusually hard research, plan or review step: a new algorithm, an architecture that is hard to
+reverse, or a step Opus failed at. Propose it with a reason; the user approves each use.
 
 For the full chain, what each step leaves behind, and the TDD split, invoke the `10x-chain` skill.
 
